@@ -86,6 +86,7 @@ local CONFIG = {
 	-- above is then ignored). false = the old timer counted from the first egg.
 	CYCLE_SYNC = true,
 	CYCLE_SECS = 300,
+	HIDE_REPEATS = true,   -- hide an egg that is the same as one from the previous cycle (same server + pet + kg)
 
 	-- AUTO JOIN never starts a join when fewer than this many seconds are left in the cycle.
 	-- The game blocks stealing in the last ~10s, and the teleport itself takes a few seconds,
@@ -1811,6 +1812,26 @@ local function addAlert(a, skipSync)
 	if a.id and a.id > lastId then lastId = a.id end
 	for _, e in ipairs(alerts) do
 		if a.id and e.id == a.id then return end
+	end
+	-- REPEAT FILTER: an egg that is the same as one from the PREVIOUS cycle (same server +
+	-- same pet + same kg) is a leftover that got reported late, so it is never listed or joined.
+	-- Every egg is remembered here first (even expired history ones), so the next cycle can compare.
+	if CONFIG.HIDE_REPEATS and CONFIG.CYCLE_SYNC then
+		local cyc = auto.cycleOf(a)
+		local pet = tostring(a.egg or ""):lower():gsub("%s+egg$", ""):gsub("%s+", " ")
+		local kgN = tonumber(tostring(a.kg or ""):match("[%d%.]+"))
+		local kg  = kgN and ("%.2f"):format(kgN) or tostring(a.kg or ""):lower()
+		local key = tostring(a.jobId) .. "|" .. pet .. "|" .. kg
+		local seen = auto.seenCycles
+		if not seen then seen = {} auto.seenCycles = seen end
+		local prev = seen[cyc - 1]
+		if prev and prev[key] then return nil end      -- same egg as last cycle: hide it
+		local cur = seen[cyc]
+		if not cur then cur = {} seen[cyc] = cur end
+		cur[key] = true
+		for c in pairs(seen) do                        -- keep only the last few cycles
+			if c < cyc - 2 then seen[c] = nil end
+		end
 	end
 	-- latency probe: only for brand-new alerts (not history) that carry the hopper's send time
 	if CONFIG.DEBUG_LATENCY and tonumber(a.sent) and a.sent > 0 and (tonumber(a.age) or 0) < 10000 then
