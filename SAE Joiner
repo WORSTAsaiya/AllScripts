@@ -86,7 +86,8 @@ local CONFIG = {
 	-- above is then ignored). false = the old timer counted from the first egg.
 	CYCLE_SYNC = true,
 	CYCLE_SECS = 300,
-	HIDE_REPEATS = true,   -- hide an egg that is the same as one from the previous cycle (same server + pet + kg)
+	HIDE_REPEATS = true,
+	MY_SERVER_FILTER = true,   -- only show eggs whose pet is also spawned in the server YOU are in (your server = this cycle's eggs)   -- hide an egg that is the same as one from the previous cycle (same server + pet + kg)
 
 	-- AUTO JOIN never starts a join when fewer than this many seconds are left in the cycle.
 	-- The game blocks stealing in the last ~10s, and the teleport itself takes a few seconds,
@@ -1204,6 +1205,7 @@ end
 
 local function passes(a)
 	if (a.valueNum or 0) < filters.minValue then return false end
+	if auto.hereOk and not auto.hereOk(a) then return false end   -- pet is not in YOUR server this cycle
 	local r = filters.rarity
 	if r == "RareTop" then
 		if not RARITY.top[a.tier] then return false end
@@ -1310,6 +1312,95 @@ end)
 -- is worth at least MIN JOIN. Alerts that were already waiting when we connected
 -- are never auto-joined.
 local autoDone = {}
+-- MY SERVER FILTER: every 2s read the eggs spawned in the server you are standing in. Their pets are
+-- this cycle's pets, so an alert for a pet that is NOT in your server is a leftover from the last
+-- cycle and is hidden (and never auto-joined). While your server has no eggs loaded yet, nothing is hidden.
+do
+	-- names = every pet seen in ANY server you stood in during THIS cycle. A pet is kept once seen,
+	-- so an egg that gets stolen (or a hop to a server where it already was stolen) does not hide
+	-- that pet's alerts. Saved to a file so it survives hops; wiped when a new cycle starts.
+	local HERE_FILE = "WorstEggFinder_here.json"
+	local here = { names = {}, count = 0, sig = "", cycle = nil }
+	local function nowCycle() return math.floor(os.time() / (tonumber(CONFIG.CYCLE_SECS) or 300)) end
+	pcall(function()
+		if type(isfile) == "function" and type(readfile) == "function" and isfile(HERE_FILE) then
+			local d = HttpService:JSONDecode(readfile(HERE_FILE))
+			if type(d) == "table" and d.cycle == nowCycle() and type(d.names) == "table" then
+				here.cycle = d.cycle
+				for _, n in ipairs(d.names) do here.names[n] = true here.count = here.count + 1 end
+			end
+		end
+	end)
+	local assetsMod, eggMod
+	local function strip(n) return (n:gsub("egg$", "")) end
+	local function add(set, v)
+		if v == nil then return end
+		local n = norm(v)
+		if n ~= "" then set[n] = true set[strip(n)] = true end
+	end
+	local function readHere()
+		if not assetsMod or not eggMod then
+			local data   = ReplicatedStorage:FindFirstChild("Data")
+			local client = ReplicatedStorage:FindFirstChild("Client")
+			if not (data and client and data:FindFirstChild("Assets") and client:FindFirstChild("EggState")) then return end
+			local okA, A = pcall(require, data.Assets)
+			local okE, E = pcall(require, client.EggState)
+			if not (okA and okE and type(A) == "table" and type(E) == "table") then return end
+			assetsMod, eggMod = A, E
+		end
+		local ok, d = pcall(eggMod.ReadFieldEggs)
+		if not ok or type(d) ~= "table" or type(d.Records) ~= "table" then return end
+		local cyc = nowCycle()
+		if here.cycle ~= cyc then   -- new cycle: start fresh
+			here.cycle = cyc here.names = {} here.count = 0 here.sig = ""
+			if type(env.EGG_HUB_SYNC) == "function" then pcall(env.EGG_HUB_SYNC) end
+		end
+		-- first seconds of a cycle: last cycle's eggs may still be on the map, so don't learn from them yet
+		local into = os.time() % (tonumber(CONFIG.CYCLE_SECS) or 300)
+		if into < (tonumber(CONFIG.MY_SERVER_SETTLE) or 10) then return end
+		local set, count = here.names, here.count
+		local dir = assetsMod.Directory
+		for _, rec in pairs(d.Records) do
+			-- only eggs still ON THE MAP (Slot / Dropped), like the hopper. A pet is never forgotten
+			-- once seen this cycle, so an egg stolen while you are here still counts.
+			local st = type(rec) == "table" and rec.State ~= nil and tostring(rec.State) or nil
+			if type(rec) == "table" and (st == nil or st == "Slot" or st == "Dropped") then
+				local cfg = dir and dir[rec.AssetCategory]
+				add(set, rec.AssetCategory)
+				if type(cfg) == "table" then add(set, cfg.DisplayName) add(set, cfg._id) end
+				count = count + 1
+			end
+		end
+		local keys = {}
+		for k in pairs(set) do keys[#keys + 1] = k end
+		table.sort(keys)
+		local sig = table.concat(keys, ",")
+		here.names, here.count = set, count
+		if sig ~= here.sig then               -- your server's pets changed: redraw the list
+			here.sig = sig
+			if type(writefile) == "function" then
+				pcall(writefile, HERE_FILE, HttpService:JSONEncode({ cycle = cyc, names = keys }))
+			end
+			if type(env.EGG_HUB_SYNC) == "function" then pcall(env.EGG_HUB_SYNC) end
+		end
+	end
+	auto.hereOk = function(a)
+		if not CONFIG.MY_SERVER_FILTER or here.count == 0 then return true end
+		local n = norm(a.egg)
+		if here.names[n] or here.names[strip(n)] then return true end
+		for k in pairs(here.names) do
+			if sameEgg(n, k) or sameEgg(strip(n), k) then return true end
+		end
+		return false
+	end
+	task.spawn(function()
+		while not stopped do
+			pcall(readHere)
+			task.wait(2)
+		end
+	end)
+end
+
 local function tryAutoJoin(a)
 	if not auto.on or joining or stopped then return end
 	if not a or isExpired(a) or autoDone[a.jobId] then return end
