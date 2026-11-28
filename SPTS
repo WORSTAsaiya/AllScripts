@@ -167,7 +167,7 @@ SPTS.SPOTS = {
 		{ name = "10M BT area", real = 10e6,         at = 4e6,   cf = CFrame.new(-1986.154052734375, 714.2738037109375, -1875.56884765625, -0.12522459030151367, 1.021867390704756e-07, -0.9921284317970276, 3.808199977584081e-09, 1, 1.0251682880380031e-07, 0.9921284317970276, 9.059403893729723e-09, -0.12522459030151367) },
 		{ name = "1B BT area", real = 1e9,          at = 400e6, cf = CFrame.new(-245.6688232421875, 286.7898864746094, 983.9356079101562, -0.9992689490318298, 4.152802262069599e-07, 0.038231078535318375, 5.846742965331941e-07, 1, 0.0000044196144699526485, -0.038231078535318375, 0.0000044387361413100734, -0.9992689490318298) },
 		{ name = "100B BT area", real = 100e9,        at = 15e6,  cf = CFrame.new(-275.1102294921875, 281.4194030761719, 993.6593017578125, -0.7065390944480896, 2.836717349907758e-08, 0.7076740264892578, -1.3914760010891314e-08, 1, -5.397753000124794e-08, -0.7076740264892578, -4.798435071506901e-08, -0.7065390944480896) },
-		{ name = "10T BT area", real = 10e12,         at = 3e12,  cf = CFrame.new(-281.7051696777344, 281.4198913574219, 1010.7372436523438, -0.8232418298721313, 4.433037759099534e-08, 0.5676908493041992, -1.911399571952188e-08, 1, -1.058072740534044e-07, -0.5676908493041992, -9.795581235039208e-08, -0.8232418298721313) },
+		{ name = "10T BT area", real = 10e12,         at = 500e9, safeAt = 500e9,cf = CFrame.new(-281.7051696777344, 281.4198913574219, 1010.7372436523438, -0.8232418298721313, 4.433037759099534e-08, 0.5676908493041992, -1.911399571952188e-08, 1, -1.058072740534044e-07, -0.5676908493041992, -9.795581235039208e-08, -0.8232418298721313) },
 	},
 	Fist = {
 		{ name = "100 FS area",  at = 100,   cf = CFrame.new(434.526123046875, 249.18885803222656, 989.2938232421875, -0.7952089905738831, -7.408980451373282e-08, 0.6063354015350342, -7.372101862301861e-08, 1, 2.550764044428888e-08, -0.6063354015350342, -2.4415760080387372e-08, -0.7952089905738831) },
@@ -215,6 +215,7 @@ SPTS.spotCap = {}
 SPTS.deathGrind = true
 SPTS.SAFE_X = 3   -- recommended 100 -> safe at 300 (the same for every BT area)
 function SPTS.spotNeed(mode, s)
+	if mode == "Body Toughness" and not SPTS.deathGrind and s.safeAt then return s.safeAt end   -- (10T: goes in at 500B, leaves before dying)
 	if mode == "Body Toughness" and not SPTS.deathGrind and s.real then return s.real * SPTS.SAFE_X end
 	return s.at
 end
@@ -646,6 +647,7 @@ closeLabel.Size = UDim2.fromOffset(40, 30)
 
 ------------------------------------------------------------------ SPINNING ASH BORDER (same look as the outer window ring)
 local ashStroke
+local ghostShowing = false   -- true while the drag ghost is on screen (the window is hidden then, the ghost's border still spins)
 do
 	local list = {}
 	-- gives a UIStroke a blackish-ash gradient with a light ash glow that orbits around it.
@@ -670,7 +672,7 @@ do
 		return st, e
 	end
 	connect(game:GetService("RunService").Heartbeat, throttled(function(dt)
-		if not window.Visible then return end
+		if not window.Visible and not ghostShowing then return end
 		dt = math.min(dt, 0.1)
 		for _, e in ipairs(list) do
 			if e.g.Parent and not e.paused then
@@ -2077,6 +2079,7 @@ do
 			-- DEATH GRIND (Body Toughness, see spotStep): train at your spot until you die, REST_TIME seconds one spot lower, again.
 			local REST_TIME = 30
 			local grindDied, restUntil = false, 0
+			local spotTick = {}   -- spot index -> the biggest damage tick seen there (Death Grind OFF: when it is safe to go back)
 			local spotCF = nil   -- the exact spot you were sent to (the W / S tapping stays close to it)
 			-- BELOW THE FIRST SPOT (BT / Fist under 100, Psychic under 1M): no teleport. You train right where you stand
 			-- (BT uses push-ups, key 2), and if your HP is about to run out you are put back where training started.
@@ -2226,6 +2229,7 @@ do
 
 				-- one tick of damage here, and how many ticks your HP can still take
 				local tick = tickDamage(hum)
+				if tick > 0 and atIdx then spotTick[atIdx] = tick end   -- the latest biggest tick of each spot
 				local ticksLeft = tick > 0 and math.floor(hum.Health / tick) or math.huge
 				local danger = tick > 0 and hum.Health <= tick * TICKS_LEFT
 
@@ -2247,7 +2251,9 @@ do
 					SPTS.log("retreat", ("HP %d%% at %s (%d ticks left) - went back to %s to heal"):format(
 						math.floor(hp * 100), list[atIdx].name, math.min(ticksLeft, 999), list[atIdx - 1].name))
 				elseif healing then
-					if hp >= HP_BACK then
+					-- back up at 70 %, AND with enough HP to take one of that spot's ticks (10T at 500B: you survive only 1)
+					local bigTick = spotTick[target]
+					if hp >= HP_BACK and (not bigTick or hum.Health > bigTick * 1.1) then
 						healing, want = false, target
 						if target > atIdx then SPTS.log("retreat", ("HP back to %d%% - returned to %s"):format(math.floor(hp * 100), list[target].name)) end
 					else
@@ -7048,6 +7054,34 @@ local dragBar = new("Frame", {
 	Name = "DragBar", Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(1290, 77),
 	BackgroundTransparency = 1, Active = true,
 }, window)
+-- DRAG AREAS: the outer parts of the window - the top bar + the thin border on the left, right and bottom
+-- (never the inside, where the tabs, sections and pages are)
+local EDGE = 18
+local function dragEdge(name, x, y, w, h)
+	return new("Frame", { Name = name, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h),
+		BackgroundTransparency = 1, Active = true }, window)
+end
+local dragAreas = {
+	dragBar,
+	dragEdge("DragLeft", 0, 77, EDGE, WINDOW_H - 77),
+	dragEdge("DragRight", WINDOW_W - EDGE, 77, EDGE, WINDOW_H - 77),
+	dragEdge("DragBottom", 0, WINDOW_H - EDGE, WINDOW_W, EDGE),
+}
+-- GHOST DRAG (like the Key System): while you drag, only an outline with the spinning ash border follows you.
+-- The window slides there when you let go (moving the whole hub every frame is heavy, the ghost is light).
+local ghost = new("Frame", {
+	Name = "DragGhost", Size = UDim2.fromOffset(WINDOW_W, WINDOW_H), BackgroundColor3 = Color3.fromRGB(235, 235, 235),
+	BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 400, Active = false,
+}, gui)
+corner(ghost, UDim.new(0, 28))
+local ghostScale = new("UIScale", {}, ghost)
+local ghostStroke = ashStroke(stroke(ghost, Color3.new(1, 1, 1), 3, 1), { speed = 160 })
+pcall(function() ghost.Interactable = false end)   -- the ghost never blocks a click
+local function dragTween(o, props, t, style, dir)
+	TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props):Play()
+end
+local DRAG_START = 6   -- pixels you have to move before the drag starts (a tap never drags)
+local armed, dragging = false, false
 
 local grip = new("TextLabel", {
 	Name = "ResizeGrip", AnchorPoint = Vector2.new(1, 1),
@@ -7059,13 +7093,15 @@ local grip = new("TextLabel", {
 
 local mode, startMouse, startPos, startScale
 
-dragBar.InputBegan:Connect(function(input)
-	if isPress(input) then
-		mode = "drag"
-		startMouse = Vector2.new(input.Position.X, input.Position.Y)
-		startPos = Vector2.new(window.Position.X.Offset, window.Position.Y.Offset)
-	end
-end)
+for _, area in ipairs(dragAreas) do
+	area.InputBegan:Connect(function(input)
+		if isPress(input) and not mode then
+			mode, armed, dragging = "drag", true, false
+			startMouse = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = Vector2.new(window.Position.X.Offset, window.Position.Y.Offset)
+		end
+	end)
+end
 
 grip.InputBegan:Connect(function(input)
 	if isPress(input) then
@@ -7082,8 +7118,19 @@ connect(UserInputService.InputChanged, function(input)
 	local delta = Vector2.new(input.Position.X, input.Position.Y) - startMouse
 
 	if mode == "drag" then
-		local x, y = clampPosition(startPos.X + delta.X, startPos.Y + delta.Y)
-		window.Position = UDim2.fromOffset(x, y)
+		if armed and not dragging and delta.Magnitude >= DRAG_START then
+			-- the drag starts: the hub disappears completely, only an empty box with the spinning ash border is left
+			dragging = true
+			ghostShowing = true
+			ghostScale.Scale = uiScale.Scale
+			ghost.Position = window.Position
+			ghost.BackgroundTransparency, ghostStroke.Transparency, ghost.Visible = 0.96, 0.1, true
+			window.Visible = false
+		end
+		if dragging then
+			local x, y = clampPosition(startPos.X + delta.X, startPos.Y + delta.Y)
+			ghost.Position = UDim2.fromOffset(x, y)
+		end
 	elseif mode == "resize" then
 		local ds = (delta.X / WINDOW_W + delta.Y / WINDOW_H) / 2
 		local vp = viewport()
@@ -7094,7 +7141,16 @@ end)
 
 connect(UserInputService.InputEnded, function(input)
 	if mode and isPress(input) then
-		mode = nil
+		if mode == "drag" and dragging then
+			-- let go: the hub appears again where the box is (a small pop), the box goes away
+			local s0 = uiScale.Scale
+			window.Position = ghost.Position
+			uiScale.Scale = s0 * 0.96
+			window.Visible = true
+			dragTween(uiScale, { Scale = s0 }, 0.25, Enum.EasingStyle.Back)
+			ghost.Visible, ghostShowing = false, false
+		end
+		mode, armed, dragging = nil, false, false
 		grip.TextColor3 = Color3.fromRGB(84, 84, 84)
 	end
 end)
