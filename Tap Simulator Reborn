@@ -119,11 +119,11 @@
 --//                  Kaitun Hatch does NOT touch your pets: Auto Rebirth (Best) and Auto Equip (Luckiest while hatching, Richest right before each rebirth) are run by "Kaitun Stats" (needs Kaitun Hatch), together with the enchanting.
 --//                  "Kaitun Events" = switches Auto Chest Coins + every [30M Event] page toggle (Quest Hatch, Quest Protect, Quest Craft, Auto Inflate); each one has its own green check on the Kaitun tab (the Halloween event is over)
 --//                  on by itself and shows live numbers. The window and the tabs never change.
---// Events tab   : page [General] -> (Auto Claim Lucky Ducky now lives in Miscellaneous, below Auto Shrine); page [Halloween] -> CLOSED (shows a "This event no longer exists" popup and does not open); old notes: "Auto Halloween Trick or Treat" (travels to the Halloween island, jumps in each house's circle, waits for the houses to refill, repeats); one lap per 4-hour refill with a countdown; "Auto Kill Boss" (Hallow Lord) and "Auto Purchase Items" (+ Items to Buy dropdown)
+--// Events tab   : page [General] -> (Auto Claim Lucky Ducky now lives in Miscellaneous, below Auto Shrine); page [Blazing Sovereign] -> "Auto Kill Blazing Sovereign" (world boss, every hour, World 2 arena: teleport, freeze 2 s, fall; Auto Click does the damage; the Priority tab entry "HallowLord" is now this boss); page [Halloween] was CLOSED (shows a "This event no longer exists" popup and does not open); old notes: "Auto Halloween Trick or Treat" (travels to the Halloween island, jumps in each house's circle, waits for the houses to refill, repeats); one lap per 4-hour refill with a countdown; "Auto Kill Boss" (Hallow Lord) and "Auto Purchase Items" (+ Items to Buy dropdown)
 --// Events tab   : page [Balloons] -> "Auto Balloons" (teleports to each balloon of the Balloon Party and pops it, then goes back; Kaitun Hatch/Events no longer switch it on)
 --//                  page [Dig] -> "Auto Dig" (Autumn dig spot, hits the timing bar by itself, max 10 digs per hour; Kaitun Hatch/Events no longer switch it on)
 --// Trade tab    : "Choose Pets" dropdown ("+  pet  -" rows: left click = +1, right click = -1, + / - buttons for touch) + "Tokens They Must Pay" + "Auto Trade (Pay First)" -> accepts requests, offers exactly those pets and only Locks / Confirms once the other player's offer reaches the amount
---// Priority tab : Double Jump first; Craft, Auto Balloons, Auto Trick or Treat, Auto Kill Hallow Lord, Auto Dig and Hatch (saved in WORST/priority.txt)
+--// Priority tab : Double Jump first; Craft, Auto Balloons, Auto Trick or Treat, Auto Kill Blazing Sovereign (key "HallowLord"), Auto Dig and Hatch (saved in WORST/priority.txt)
 --// LITE MODE   : if nothing was toggled by hand since execute and the hub is left alone for 60 s, the hub shrinks away and the small Mini Ui opens by itself (it keeps whatever Kaitun toggles were already on; it switches none on. Old note: Kaitun Hatch + Kaitun Stats
 --//                  switched on; Kaitun Events is yours to switch on). It does not touch the FPS or 3D rendering. Time: IDLE_SECS near the end of the file (AUTO_LITE = false turns it off).
 --// Settings tab : two pages (General / Ui). Ui = Animated Background, Minimize Keybind, Auto Save Configuration, Show Status, Auto Rejoin, Anti AFK, Save Configuration, Configuration List;
@@ -553,8 +553,16 @@ do
 		return st, e
 	end
 	connect(game:GetService("RunService").Heartbeat, function(dt)
-		if not window.Visible then return end
 		dt = math.min(dt, 0.1)
+		if not window.Visible then
+			-- GHOST DRAG: the window is hidden while dragging, so only the ghost's border keeps spinning (light on phones)
+			local ge = UK.ghostAsh
+			if UK.ghostShowing and ge and ge.g.Parent then
+				ge.rot = ge.rot + dt * ge.speed * ge.dir
+				ge.g.Rotation = ge.rot % 360
+			end
+			return
+		end
 		for _, e in ipairs(list) do
 			if e.g.Parent and not e.paused then
 				e.rot = e.rot + dt * e.speed * e.dir
@@ -9411,7 +9419,8 @@ local function buildLogic()
 			end
 		end
 
-		return { toggle = toggle, pick = pickEntry, go = goEntry, pick2 = pick2Entry, go2 = go2Entry }
+		return { toggle = toggle, pick = pickEntry, go = goEntry, pick2 = pick2Entry, go2 = go2Entry,
+			ensureWorld2 = function() return ensureWorld2(nil) end, inWorld2 = inWorld2 }   -- also used by Auto Kill Blazing Sovereign
 	end)()
 
 	-------------------------------------------------------------------------- EVENTS > HALLOWEEN
@@ -9460,9 +9469,9 @@ local function buildLogic()
 				desc = "Travels to the Halloween island and jumps in the circle outside every house for a treat, then waits for the houses to refill (the game's real 4-hour timer, countdown shown here) before the next lap. Pauses Auto Hatch / Craft / Enchant while it walks round.",
 			}
 			local bossEntry = {
-				-- TOGGLE "Auto Kill Boss": fights the Hallow Lord, who rises every hour on the hour.
-				type = "toggle", name = "Auto Kill Boss", icon = "💀", default = false,
-				desc = "The Hallow Lord rises every hour, on the hour. When he is up, goes to the arena and stays until the fight is over - Auto Click (Settings) does the damage. Whether he goes before Auto Trick or Treat is set in the Priority tab.",
+				-- TOGGLE "Auto Kill Blazing Sovereign": fights the Blazing Sovereign (World 2, next to Medieval Island), who comes every hour on the hour.
+				type = "toggle", name = "Auto Kill Blazing Sovereign", icon = "🔥", default = false,
+				desc = "The Blazing Sovereign comes every hour, on the hour (World 2, next to Medieval Island). When he is up, goes into World 2 if needed, teleports to the middle of the arena (freezes a moment so it loads, then drops in) and stays until the fight is over - Auto Click (Settings) does the damage. Its place in the queue is set in the Priority tab.",
 			}
 			local shopEntry = {
 				-- TOGGLE "Auto Purchase Items": Buys the items ticked below from the Halloween shop with the shop's buy remote (no need to visit the shop).
@@ -9909,9 +9918,15 @@ local function buildLogic()
 			end)
 
 			-------------------------------------------------- Auto Kill Boss (Hallow Lord)
-			local ARENA_CF = CFrame.new(-1683.7020263671875, -511.9337158203125, -2318.511474609375, 0.9976288080215454, 1.850430564331873e-08, -0.06882422417402267, -1.7633077220580162e-08, 1, 1.3266260090460946e-08, 0.06882422417402267, -1.2021220463509508e-08, 0.9976288080215454)
-			local ARENA_STAY   = 40    -- studs: farther from the arena spot than this and you get teleported back
-			local ISLAND_RANGE = 900   -- studs from the arena that still count as "on the Halloween island"
+			-- BLAZING SOVEREIGN (was the Hallow Lord): middle of the arena next to Medieval Island, World 2
+			local ARENA_CF = CFrame.new(2826.141357421875, 1945.2008056640625, 7131.24609375, 0.9931217432022095, -5.741879505194447e-08, 0.11708611249923706, 6.694234144788425e-08, 1, -7.740540297618281e-08, -0.11708611249923706, 8.471101153872951e-08, 0.9931217432022095)
+			local ARENA_STAY   = 45    -- studs (sideways): farther from the arena middle than this and you get teleported back
+			local ARENA_FALL   = 80    -- studs below the arena spot that still count as "in the arena" (you drop onto the floor after the freeze)
+			local ARENA_FREEZE = 2     -- seconds to stay frozen at the spot so the arena can load, then you fall onto it
+			local ISLAND_RANGE = 900   -- studs from the arena that still count as "near the arena"
+			local BOSS_NAME    = "Blazing Sovereign"
+			local BOSS_SQUASH  = "blazingsovereign"
+			local BOARD_TAG    = "BlazingSovereignBossBoard"   -- CollectionService tag of the game's boss board (from BlazingSovereignBossConfig)
 			local BOSS_DESC = bossEntry.desc
 
 			local bossOn, bossRun = false, 0
@@ -9948,8 +9963,8 @@ local function buildLogic()
 			local cands, candConn = {}, nil   -- things in the workspace named like "Hallow Lord"
 			-- Adds an object as a possible Hallow Lord candidate.
 			local function addCand(inst)
-				if #inst.Name < 10 then return end   -- "hallowlord" has 10 letters: skips almost everything without the slower string work
-				if not squash(inst.Name):find("hallowlord") then return end
+				if #inst.Name < 16 then return end   -- "blazingsovereign" has 16 letters: skips almost everything without the slower string work
+				if not squash(inst.Name):find(BOSS_SQUASH, 1, true) then return end
 				local root = (inst:IsA("Model") or inst:IsA("BasePart")) and inst or inst:FindFirstAncestorOfClass("Model") or inst
 				for _, c in ipairs(cands) do if c == root then return end end
 				cands[#cands + 1] = root
@@ -9977,40 +9992,62 @@ local function buildLogic()
 				return nil
 			end
 
-			-- True if the character is on the Halloween island.
+			-- True if the character is near the arena.
 			local function onIsland()
 				local hrp = getHRP()
 				if not hrp then return false end
 				local d = hrp.Position - ARENA_CF.Position
 				return Vector3.new(d.X, 0, d.Z).Magnitude < ISLAND_RANGE and math.abs(d.Y) < 200
 			end
-			-- Travels to the Halloween island for the boss fight.
+			-- True if the character is inside the arena (sideways close to the middle, on the floor or a bit above it).
+			local function inArena()
+				local hrp = getHRP()
+				if not hrp then return false end
+				local d = hrp.Position - ARENA_CF.Position
+				return Vector3.new(d.X, 0, d.Z).Magnitude <= ARENA_STAY and d.Y > -ARENA_FALL and d.Y < 30
+			end
+			-- Teleports to the middle of the arena, freezes there for ARENA_FREEZE seconds (so the arena loads in), then lets you fall onto it.
+			local function goArena(id)
+				local hrp = getHRP()
+				if not hrp then return false end
+				pcall(function() hrp.Anchored = false end)
+				teleportTo(ARENA_CF)
+				pcall(function() hrp.Anchored = true end)
+				local t0 = os.clock()
+				while bossActive(id) and os.clock() - t0 < ARENA_FREEZE do task.wait(0.1) end
+				local h2 = getHRP()
+				if h2 then pcall(function() h2.Anchored = false end) end
+				if hrp ~= h2 then pcall(function() hrp.Anchored = false end) end
+				return true
+			end
+			-- Gets you into World 2 (the arena is there). Uses the Islands tools: Travel to Heaven and walk into the World 2 portal.
 			local function bossTravel(id)
-				for attempt = 1, TRAVEL_TRIES do
-					while bossActive(id) and os.clock() - lastTravelAt < TRAVEL_GAP do task.wait(0.1) end
-					if not bossActive(id) then return false end
-					lastTravelAt = os.clock()
-					local ok, res = pcall(function() return travelRemote:InvokeServer({ Source = "Menu", Island = ISLAND }) end)
-					lastTravelAt = os.clock()
-					if ok and type(res) == "table" and res.Success then
-						local t0 = os.clock()
-						while bossActive(id) and os.clock() - t0 < SETTLE do task.wait(0.1) end
-						return bossActive(id)
-					end
-					warn(string.format("[Halloween] boss: Travel did not report success (try %d/%d): %s", attempt, TRAVEL_TRIES, brief(res)))
-					local t0 = os.clock()
-					while bossActive(id) and os.clock() - t0 < 4 do task.wait(0.1) end
+				local tools = islandTools
+				if tools and tools.inWorld2 and tools.inWorld2() then return true end
+				if not (tools and tools.ensureWorld2) then
+					bossSay("Not in World 2 and the World 2 helper is missing - go to World 2 by hand")
+					return false
 				end
-				return false
+				bossSay("Going into World 2 for the " .. BOSS_NAME .. "...")
+				local ok, res = pcall(tools.ensureWorld2)
+				if not ok then warn("[Blazing Sovereign] could not get into World 2: " .. tostring(res)) end
+				return ok and res == true and bossActive(id)
 			end
 
-			-- The game's own boss board (Workspace.HalloweenIsland.HallowBoss.HallowBossBoard...Main) says it all:
-			-- Status = "Rises in mm:ss" while he is down, Health.Title = "64%", and "He rises every hour, on the hour".
-			-- So the spawn is on every full hour of server time (a multiple of 3600 s).
+			-- The game's own boss board (tagged BlazingSovereignBossBoard), like the Hallow Lord's: a Status text ("Rises in mm:ss" while he is down)
+			-- and a Health title. It only exists when you are near (the map streams in), so the HUD bar and the clock are used too.
+			-- The spawn is on every full hour of server time (BlazingSovereignBossConfig: IntervalSeconds 3600, OffsetSeconds 0).
 			local doneHour = -1   -- the hour (floor(server time / 3600)) we already handled / confirmed over, so we do not bounce back
-			-- Returns the boss' main object in the workspace.
+			local CS = game:GetService("CollectionService")
+			-- Returns the boss board's main frame in the workspace (nil when it is not loaded).
 			local function bossMain()
-				return walk(workspace, { "HalloweenIsland", "HallowBoss", "HallowBossBoard", "Board", "HallowBossGui", "Main" })
+				for _, board in ipairs(CS:GetTagged(BOARD_TAG)) do
+					if board:IsDescendantOf(workspace) then
+						local main = board:FindFirstChild("Main", true)
+						if main and main:FindFirstChild("Status") then return main end
+					end
+				end
+				return nil
 			end
 			-- "up" / "down" from the board, or nil when the board is not loaded (you are far away: the island streams in only when you are near)
 			local function boardState()
@@ -10020,7 +10057,7 @@ local function buildLogic()
 				local raw = st.Text
 				local t = raw:lower()
 				if t == "" then return nil end
-				if t:find("rises in") then return "down", raw end
+				if t:find("rises in") or t:find("spawns in") or t:find("arrives in") or t:find("returns in") or t:find("next in") then return "down", raw end
 				if t:find("escaped") or t:find("defeated") or t:find("slain") or t:find("fallen") then return "down", raw end
 				return "up", raw
 			end
@@ -10052,7 +10089,25 @@ local function buildLogic()
 				end
 				return cur == root
 			end
-			-- Scans the HUD text for boss information.
+			-- Looks a few levels up from a label for the "cur / max" HP text of the same bar.
+			local function hpNear(label)
+				local anc = label.Parent
+				for _ = 1, 3 do
+					if not anc then break end
+					for _, d in ipairs(anc:GetDescendants()) do
+						if d:IsA("TextLabel") then
+							local cur, max = d.Text:match("^%s*([%d,%.]+)%s*/%s*([%d,%.]+)%s*$")
+							if cur then return cur .. "/" .. max end
+							local percent = d.Text:lower():match("(%d+)%s*%%%s*health%s+left")
+							if percent then return percent .. "% health left" end
+						end
+					end
+					anc = anc.Parent
+				end
+				return nil
+			end
+			-- Scans the HUD for the boss bar: a shown label that says "Blazing Sovereign" WITH an HP "cur / max" next to it
+			-- (the small World Boss button also says the name, so a label without HP numbers does not count).
 			local function hudScan()
 				local root = pg()
 				if not root then return nil end
@@ -10060,12 +10115,9 @@ local function buildLogic()
 				for _, d in ipairs(root:GetDescendants()) do
 					n = n + 1
 					if n % 600 == 0 then task.wait() end   -- spread over several frames
-					if d:IsA("TextLabel") and d.Text:lower():find("hallow lord", 1, true) and not (gui and d:IsDescendantOf(gui)) and shownInGui(d) then
-						local title = d.Text:lower():gsub("<[^>]+>", ""):gsub("^%s+", ""):gsub("%s+$", "")
-						-- The current game uses "THE HALLOW LORD ATTACKS!", not just "Hallow Lord".
-						if title == "hallow lord" or title:find("hallow lord attacks", 1, true) then
-							return d
-						end
+					if d:IsA("TextLabel") and squash(d.Text:gsub("<[^>]+>", "")):find(BOSS_SQUASH, 1, true)
+						and not (gui and d:IsDescendantOf(gui)) and shownInGui(d) and hpNear(d) then
+						return d
 					end
 				end
 			end
@@ -10074,7 +10126,7 @@ local function buildLogic()
 				if not (hudLabel and hudLabel.Parent and shownInGui(hudLabel)) then
 					hudLabel = nil
 					local sm = workspace:GetServerTimeNow() % 3600
-					local every = (sm < 1500 or sm > 3540) and 1 or 20   -- he rises on the hour and a fight lasts up to ~20 min: scan every second only then
+					local every = (sm < 900 or sm > 3540) and 1 or 20   -- he comes on the hour and a fight lasts up to 7 min: scan every second only then
 					if os.clock() - hudScanAt >= every then
 						hudScanAt = os.clock()
 						local ok, l = pcall(hudScan)
@@ -10082,26 +10134,10 @@ local function buildLogic()
 					end
 				end
 				if not hudLabel then return nil end
-				-- the HP numbers sit in the same bar: look a few levels up for a "cur / max" label
-				local hpTxt
-				local anc = hudLabel.Parent
-				for _ = 1, 3 do
-					if not anc then break end
-					for _, d in ipairs(anc:GetDescendants()) do
-						if d:IsA("TextLabel") then
-							local cur, max = d.Text:match("^%s*([%d,%.]+)%s*/%s*([%d,%.]+)%s*$")
-							if cur then hpTxt = cur .. "/" .. max break end
-							local percent = d.Text:lower():match("(%d+)%s*%%%s*health%s+left")
-							if percent then hpTxt = percent .. "% health left" break end
-						end
-					end
-					if hpTxt then break end
-					anc = anc.Parent
-				end
-				if hpTxt then
-					local curN = tonumber((hpTxt:match("^([^/]+)"):gsub(",", "")))
-					if curN and curN <= 0 then return false, hpTxt end
-				end
+				local hpTxt = hpNear(hudLabel)
+				if not hpTxt then return nil end
+				local curN = tonumber((hpTxt:match("^([^/]+)"):gsub(",", "")))
+				if curN and curN <= 0 then return false, hpTxt end
 				return true, hpTxt
 			end
 
@@ -10114,15 +10150,15 @@ local function buildLogic()
 				local srv = workspace:GetServerTimeNow()
 				if srv % 3600 < 600 and os.clock() - lastDiagAt > 60 then   -- first 10 min of the hour: show what every signal says (for debugging)
 					lastDiagAt = os.clock()
-					print(string.format("[Halloween] boss check: bar=%s (%s) | board=%s %q | model=%s", tostring(hudUp), tostring(hudHp), tostring(st), tostring(txt), tostring(boss ~= nil)))
+					print(string.format("[Blazing Sovereign] boss check: bar=%s (%s) | board=%s %q | model=%s", tostring(hudUp), tostring(hudHp), tostring(st), tostring(txt), tostring(boss ~= nil)))
 				end
 				if hudUp == true then return true, hp, hudHp end
 				if hudUp == false then return false end
 				if st == "up" then return true, hp, txt end
 				if boss then return true, hp end
 				if st == "down" then return false end
-				-- nothing loaded: "it is just past the hour and we have not checked yet"
-				if hourNow() ~= doneHour and srv % 3600 < 90 then return true end
+				-- nothing loaded: "it is just past the hour and we have not checked yet" (5 min: getting into World 2 can take a while; the fight lasts 7)
+				if hourNow() ~= doneHour and srv % 3600 < 300 then return true end
 				return false
 			end
 
@@ -10136,7 +10172,7 @@ local function buildLogic()
 					local up = bossUp()
 					if up then
 						HW.bossAlive = true   -- Trick or Treat steps aside (if the boss is ranked above it)
-						bossSay("Hallow Lord is up - waiting for the player to be free...")
+						bossSay(BOSS_NAME .. " is up - waiting for the player to be free...")
 						if acquireTrip("HalloweenBoss", function() return bossActive(id) end, bossSay) then
 							local okF, errF = pcall(function()
 								local misses, t0 = 0, os.clock()
@@ -10145,27 +10181,30 @@ local function buildLogic()
 									if stillUp then misses = 0 else misses = misses + 1 end
 									if misses >= 3 then break end   -- gone for 3 checks in a row: the fight is over
 									if not onIsland() and not bossTravel(id) then
-										bossSay("Could not travel to " .. ISLAND .. " - retrying")
+										bossSay("Could not get into World 2 - retrying")
 										task.wait(5)
+									elseif not inArena() then
+										bossSay("Teleporting into the arena...")
+										goArena(id)
 									end
-									local hrp = getHRP()
-									if hrp and (hrp.Position - ARENA_CF.Position).Magnitude > ARENA_STAY then goTo(ARENA_CF) end
 									local pct = boardHp()
-									bossSay("Fighting the Hallow Lord - HP " .. (pct or (hp and hpText(hp)) or txt or "?") .. " (Auto Click does the damage)")
+									bossSay("Fighting the " .. BOSS_NAME .. " - HP " .. (pct or (hp and hpText(hp)) or txt or "?") .. " (Auto Click does the damage)")
 									task.wait(1)
 								end
 							end)
 							releaseTrip("HalloweenBoss")
-							if not okF then warn("[Halloween] boss error: " .. tostring(errF)) end
+							if not okF then warn("[Blazing Sovereign] boss error: " .. tostring(errF)) end
+							local hEnd = getHRP()
+							if hEnd then pcall(function() hEnd.Anchored = false end) end   -- never leave the character frozen
 						end
 						doneHour = hourNow()
 						HW.bossAlive = false
 						HW.tapSoon()   -- the fight is over: press the popup 30 s later
-						if bossActive(id) then bossSay("Fight over - Hallow Lord rises again in " .. fmt(secsToSpawn())) end
+						if bossActive(id) then bossSay("Fight over - the " .. BOSS_NAME .. " comes again in " .. fmt(secsToSpawn())) end
 					else
 						if os.clock() - lastScan > 600 then fullScan() lastScan = os.clock() end
 						if bossActive(id) and not HW.bossAlive then
-							bossSay("Hallow Lord rises in " .. fmt(secsToSpawn()) .. " (every hour, on the hour)")
+							bossSay("The " .. BOSS_NAME .. " comes in " .. fmt(secsToSpawn()) .. " (every hour, on the hour)")
 						end
 					end
 					task.wait(1)   -- 1 s so the countdown in the toggle ticks every second
@@ -18735,7 +18774,7 @@ local TAB_SCRIPTS = {
 			},
 		},
 	} } or {},
-	-- All event controls live together on General (the Halloween page is closed).
+	-- Event controls live on General; the old Halloween page is now the Blazing Sovereign (world boss) page.
 	Events = Logic and { pages = {
 		{ name = "General", entries = (function()
 			local entries = { SkillPoints[1], DoubleJump, DesertChest }
@@ -18745,7 +18784,7 @@ local TAB_SCRIPTS = {
 		end)() },
 		{ name = "Auto Pet Defense", entries = Logic.petdef and { Logic.petdef.toggle, Logic.petdef.mode, Logic.petdef.grab, Logic.petdef.grabcard, Logic.petdef.info } or {} },
 		{ name = "Auto Expedition", entries = { Expedition.toggle, Expedition.island, Expedition.crew, Expedition.card } },
-		{ name = "Halloween", closed = true, closedMsg = "This event no longer exists", entries = {} },   -- event is over: the page button shows "Closed" and only opens a popup
+		{ name = "Blazing Sovereign", entries = Logic.halloween and { Logic.halloween.boss } or {} },   -- replaced the closed Halloween page
 	} } or {},
 	Trade = { pages = {
 		{ name = "General", entries = TradeAgent.entries },
@@ -19204,7 +19243,7 @@ do
 			s = math.max(0, math.floor(s))
 			return string.format("%d:%02d:%02d", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60)
 		end
-		local SHORT = { Craft = "Craft", Enchant = "Enchant", TrickOrTreat = "Treat", HallowLord = "Lord", PetDefense = "Defense", Dig = "Dig", Balloon = "Balloon", Hatch = "Hatch" }
+		local SHORT = { Craft = "Craft", Enchant = "Enchant", TrickOrTreat = "Treat", HallowLord = "Boss", PetDefense = "Defense", Dig = "Dig", Balloon = "Balloon", Hatch = "Hatch" }
 		-- Stops all Kaitun modules.
 		local function stopModules()
 			eventsApply(false)
@@ -23809,14 +23848,14 @@ do
 			local KIND_NAMES = {
 				DoubleJump = { "Auto Double Jump" }, Balloon = { "Auto Balloons" },
 				Craft = { "Auto Craft", "Craft to Diamond", "Craft to Rainbow", "Collect Rainbow" },
-				TrickOrTreat = { "Auto Halloween Trick or Treat" }, HallowLord = { "Auto Kill Boss" },
+				TrickOrTreat = { "Auto Halloween Trick or Treat" }, HallowLord = { "Auto Kill Blazing Sovereign" },
 				PetDefense = { "Auto Pet Defense" }, Dig = { "Auto Dig" }, Hatch = { "Auto Hatch" },
 			}
 			local TITLE = {
 				DoubleJump = "Auto Double Jump", Balloon = "Auto Balloons", Craft = "Auto Craft", TrickOrTreat = "Trick or Treat",
-				HallowLord = "Hallow Lord", PetDefense = "Pet Defense", Dig = "Dig Event", Hatch = "Auto Hatch",
+				HallowLord = "Blazing Sovereign", PetDefense = "Pet Defense", Dig = "Dig Event", Hatch = "Auto Hatch",
 			}
-			local GLYPH = { DoubleJump = "◆", Balloon = "🎈", Craft = "✨", TrickOrTreat = "🎃", HallowLord = "☠", PetDefense = "🛡", Dig = "🪏", Hatch = "🥚" }
+			local GLYPH = { DoubleJump = "◆", Balloon = "🎈", Craft = "✨", TrickOrTreat = "🎃", HallowLord = "🔥", PetDefense = "🛡", Dig = "🪏", Hatch = "🥚" }
 			local KEYS = { "next", " in ", "wait", "cooldown", "left", "retry", "refill", "check" }
 
 			-- Removes tags and spaces from a text.
@@ -24316,7 +24355,7 @@ do
 			Craft   = { icon = "✨", desc = "Auto Craft, Craft to Diamond, Craft to Rainbow and Collect Rainbow" },
 			DoubleJump = { icon = "🐇", name = "Auto Double Jump", desc = "Events > Skills: visits a Jump Machine before buying upgrades" },
 			TrickOrTreat = { icon = "🎃", name = "Auto Trick or Treat", desc = "Events > Halloween: Auto Halloween Trick or Treat" },
-			HallowLord   = { icon = "💀", name = "Auto Kill Hallow Lord", desc = "Events > Halloween: Auto Kill Boss (the Hallow Lord, every hour)" },
+			HallowLord   = { icon = "🔥", name = "Auto Kill Blazing Sovereign", desc = "Events > Blazing Sovereign: the world boss, every hour on the hour (World 2)" },
 			Balloon = { icon = "🎈", name = "Auto Balloons", desc = "Events > Balloons: Auto Balloons (teleports to the balloons and pops them)" },
             PetDefense = { icon = "🛡", name = "Auto Pet Defense", desc = "Events > General: fights until natural loss, claims ring, returns from arena" },
 		Dig     = { icon = "🪏", name = "Auto Dig", desc = "Events > Dig: Auto Dig (Autumn, 10 digs per hour)" },
@@ -24483,6 +24522,28 @@ local dragBar = new("Frame", {
 	BackgroundTransparency = 1, Active = true,
 }, window)
 
+-- GHOST DRAG state (one table so we don't add many new locals)
+local GD = { armed = false, dragging = false }
+
+-- STEP 1: where you can grab the window.
+-- The top bar (dragBar above) plus thin invisible borders on the left, right and bottom edges.
+-- Made BEFORE the resize grip, so the grip stays on top and still works.
+do
+	local EDGE, TOP = 18, 77
+	local function dragEdge(name, x, y, w, h)
+		return new("Frame", {
+			Name = name, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h),
+			BackgroundTransparency = 1, Active = true,
+		}, window)
+	end
+	GD.areas = {
+		dragBar,
+		dragEdge("DragLeft", 0, TOP, EDGE, UK.WINDOW_H - TOP),
+		dragEdge("DragRight", UK.WINDOW_W - EDGE, TOP, EDGE, UK.WINDOW_H - TOP),
+		dragEdge("DragBottom", 0, UK.WINDOW_H - EDGE, UK.WINDOW_W, EDGE),
+	}
+end
+
 local grip = new("TextLabel", {
 	Name = "ResizeGrip", AnchorPoint = Vector2.new(1, 1),
 	Position = UDim2.fromOffset(UK.WINDOW_W - 6, UK.WINDOW_H - 6), Size = UDim2.fromOffset(34, 34),
@@ -24493,16 +24554,64 @@ local grip = new("TextLabel", {
 
 local mode, startMouse, startPos, startScale
 
-dragBar.InputBegan:Connect(function(input)
-	if isPress(input) then
-		mode = "drag"
-		startMouse = Vector2.new(input.Position.X, input.Position.Y)
-		startPos = Vector2.new(window.Position.X.Offset, window.Position.Y.Offset)
+-- STEP 3 (setup): the "ghost" - an empty, almost see-through box with the spinning ash border.
+-- It lives on the ScreenGui (not the window, because the window gets hidden) and never blocks clicks.
+GD.ghost = new("Frame", {
+	Name = "DragGhost", Size = UDim2.fromOffset(UK.WINDOW_W, UK.WINDOW_H),
+	BackgroundColor3 = Color3.fromRGB(235, 235, 235), BackgroundTransparency = 1, BorderSizePixel = 0,
+	Visible = false, ZIndex = 400, Active = false,
+}, gui)
+corner(GD.ghost, UDim.new(0, 28))
+GD.scale = new("UIScale", {}, GD.ghost)
+GD.stroke, UK.ghostAsh = ashStroke(stroke(GD.ghost, Color3.new(1, 1, 1), 3, 1), { speed = 160 })
+pcall(function() GD.ghost.Interactable = false end)
+
+-- If the little "pop" from the last drop is still playing, jump it to the end (so the size never gets stuck smaller).
+function GD.finishPop()
+	local t = GD.pop
+	if t then
+		GD.pop = nil
+		t:Cancel()
+		uiScale.Scale = GD.popTo
 	end
-end)
+end
+
+-- STEP 5: let go. The window jumps to where the ghost is, shows again with a small pop, and the ghost hides.
+function GD.stop()
+	if GD.dragging then
+		local s0 = uiScale.Scale
+		window.Position = GD.ghost.Position
+		uiScale.Scale = s0 * 0.96
+		window.Visible = true
+		local t = TweenService:Create(uiScale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = s0 })
+		GD.pop, GD.popTo = t, s0
+		t.Completed:Connect(function() if GD.pop == t then GD.pop = nil end end)
+		t:Play()
+		GD.ghost.Visible, UK.ghostShowing = false, false
+	end
+	GD.armed, GD.dragging = false, false
+end
+
+-- Safety: minimize / dialogs / Mini Ui call this so a drag can never leave the window hidden.
+UK.endGhostDrag = function()
+	if mode == "drag" then GD.stop() end
+	GD.finishPop()
+end
+
+-- STEP 2: pressing does NOT drag yet. We only remember where the finger/mouse and the window are ("armed").
+for _, area in ipairs(GD.areas) do
+	area.InputBegan:Connect(function(input)
+		if isPress(input) and not mode then
+			mode, GD.armed, GD.dragging = "drag", true, false
+			startMouse = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = Vector2.new(window.Position.X.Offset, window.Position.Y.Offset)
+		end
+	end)
+end
 
 grip.InputBegan:Connect(function(input)
 	if isPress(input) then
+		GD.finishPop()
 		mode = "resize"
 		startMouse = Vector2.new(input.Position.X, input.Position.Y)
 		startPos = Vector2.new(window.Position.X.Offset, window.Position.Y.Offset)
@@ -24516,8 +24625,21 @@ connect(UserInputService.InputChanged, function(input)
 	local delta = Vector2.new(input.Position.X, input.Position.Y) - startMouse
 
 	if mode == "drag" then
-		local x, y = clampPosition(startPos.X + delta.X, startPos.Y + delta.Y)
-		window.Position = UDim2.fromOffset(x, y)
+		-- STEP 3: after moving 6+ pixels the drag really starts: hide the window, show the ghost in its place
+		if GD.armed and not GD.dragging then
+			if delta.Magnitude < 6 then return end   -- a tap never drags
+			GD.finishPop()
+			GD.dragging, UK.ghostShowing = true, true
+			GD.scale.Scale = uiScale.Scale            -- ghost matches a resized window
+			GD.ghost.Position = window.Position
+			GD.ghost.BackgroundTransparency, GD.stroke.Transparency, GD.ghost.Visible = 0.96, 0.1, true
+			window.Visible = false
+		end
+		-- STEP 4: only the ghost follows the finger/mouse, with the same keep-on-screen limits
+		if GD.dragging then
+			local x, y = clampPosition(startPos.X + delta.X, startPos.Y + delta.Y)
+			GD.ghost.Position = UDim2.fromOffset(x, y)
+		end
 	elseif mode == "resize" then
 		local ds = (delta.X / UK.WINDOW_W + delta.Y / UK.WINDOW_H) / 2
 		local vp = viewport()
@@ -24528,6 +24650,7 @@ end)
 
 connect(UserInputService.InputEnded, function(input)
 	if mode and isPress(input) then
+		if mode == "drag" then GD.stop() end
 		mode = nil
 		grip.TextColor3 = Color3.fromRGB(84, 84, 84)
 	end
@@ -24657,6 +24780,7 @@ end
 local function minimize()
 	if minimized or animating or not alive then return end
 	animating = true
+	if UK.endGhostDrag then UK.endGhostDrag() end
 	mode = nil
 	if closeOpenDropdown then closeOpenDropdown() end
 	scrollKeep = {}   -- saved BEFORE the shrink animation: shrinking the window clamps the scroll back to the top
@@ -25333,6 +25457,7 @@ local dialogOpen = false
 local function openConfirmDialog(titleText, subText, onYes, unloading)
 	if dialogOpen or not alive then return end
 	dialogOpen = true
+	if UK.endGhostDrag then UK.endGhostDrag() end
 	mode = nil
 	if closeOpenDropdown then closeOpenDropdown() end
 
@@ -25836,6 +25961,7 @@ task.spawn(function()
 	record.miniUi = function()
 		if record.liteActive or minimized or animating or dialogOpen or not alive then return false, "busy" end
 		animating = true
+		if UK.endGhostDrag then UK.endGhostDrag() end
 		mode = nil
 		if closeOpenDropdown then pcall(closeOpenDropdown) end
 		local savedP = Vector2.new(window.Position.X.Offset, window.Position.Y.Offset)
