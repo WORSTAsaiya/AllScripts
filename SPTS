@@ -2663,12 +2663,19 @@ do
 		if cant > 0 then parts[#parts + 1] = cant .. " the hub can't do yet" end
 		setDesc(listRow, #list == 0 and ("No " .. questType .. " quests right now.") or table.concat(parts, "  ·  "))
 
-		-- pick the quest to train: the FASTEST one first, from any panel (with "All" Main / Daily / Weekly / Special are mixed).
-		-- Fastest = the smallest "times more you still need" (goal / what you have): e.g. Fist 1.04B -> 10B is about 10x,
-		-- Psychic 6.2B -> 100B about 16x, Fist 1B -> 10Qa about a million x. (Training gets faster per area, so this
-		-- compares quests on different stats fairly.) The current quest is kept unless another one is clearly faster.
+		-- pick the quest to train: the FASTEST one first (shortest estimated time), from any panel (with "All" they're mixed).
+		-- The current quest is kept unless another one is clearly faster.
 		local function trainable(q) return not q.done and (q.mode or q.hunt) and q.cur end
-		local function effort(q) return (q.goal or math.huge) / math.max(q.cur or 0, 1) end
+		-- effort = estimated seconds left (SPTS.estimateTime: your speed, the area jumps and your multipliers).
+		-- No estimate yet for a stat (never trained this session and nothing to compare) -> it goes after the known ones.
+		-- Defeat quests: about 17 s per 10 kills (one Bully round).
+		local QKEY = { Fist = "FS", ["Body Toughness"] = "BT", Psychic = "PP", ["Movement Speed"] = "MS", ["Jump Power"] = "JF" }
+		local function effort(q)
+			if q.hunt then return ((q.goal or 0) - (q.cur or 0)) / 10 * 17 end
+			local t = SPTS.estimateTime and QKEY[q.mode] and SPTS.estimateTime(QKEY[q.mode], q.cur, q.goal)
+			if t then return t end
+			return 1e12 + (q.goal or math.huge) / math.max(q.cur or 0, 1)   -- unknown: after every estimated one
+		end
 		local pick, current
 		for _, q in ipairs(list) do
 			if trainable(q) then
@@ -3208,6 +3215,52 @@ do
 		return math.max((h[#h][2] - h[1][2]) / span, 0), span
 	end
 
+	-- SPEED MEMORY + TIME ESTIMATE for anyone (Auto Quest uses it to pick the fastest quest):
+	--   every stat that gains is remembered (its speed + the value it had); a stat that was never trained yet is estimated
+	--   from one that was: same speed per "area Give x multiplier" (all training ticks work the same way)
+	SPTS.statRate = SPTS.statRate or {}
+	local function multOf(key)
+		for _, st in ipairs(SPTS.STATS) do
+			if st.key == key then
+				local ok, t = pcall(SPTS.mult, st)
+				return (ok and t and SPTS.parse((t:gsub("^%s*[xX]", "")))) or 1
+			end
+		end
+		return 1
+	end
+	local function giveAt(st, v) return st.areas and st.areas[areaIndex(st, v)].give or 1 end
+	function SPTS.estimateTime(key, cur, goal)
+		local st
+		for _, s2 in ipairs(EST_STATS) do if s2.key == key then st = s2 end end
+		if not (st and cur and goal) then return nil end
+		if cur >= goal then return 0 end
+		local base   -- gain per second for 1 point of "Give" in this stat's areas
+		local mem = SPTS.statRate[key]
+		if mem then
+			base = mem.rate / giveAt(st, mem.value)
+		elseif st.areas then
+			for k2, m2 in pairs(SPTS.statRate) do
+				local st2
+				for _, s3 in ipairs(EST_STATS) do if s3.key == k2 then st2 = s3 end end
+				if st2 and st2.areas then
+					base = m2.rate / (giveAt(st2, m2.value) * multOf(k2)) * multOf(key)
+					break
+				end
+			end
+		end
+		if not base or base <= 0 then return nil end
+		if not st.areas then return (goal - cur) / base end
+		local idx, v, total = areaIndex(st, cur), cur, 0
+		while v < goal do
+			local nextA = st.areas[idx + 1]
+			local segEnd = nextA and math.min(goal, nextA.at) or goal
+			total = total + (segEnd - v) / (base * st.areas[idx].give)
+			v = segEnd
+			if nextA and v >= nextA.at then idx = idx + 1 end
+		end
+		return total
+	end
+
 	local estSpeedRow = { type = "info", name = "Speed Now", icon = "⏱", noSave = true, desc = "Measuring..." }
 	local estResultRow = { type = "info", name = "Estimate", icon = "📅", noSave = true, desc = "Type a goal above." }
 	local estimateEntries = {
@@ -3241,6 +3294,11 @@ do
 					end
 				end
 				if not (estSpeedRow._desc and estResultRow._desc) then return end
+				for _, s2 in ipairs(EST_STATS) do   -- remember every stat that is gaining right now
+					local r2 = speedOf(s2.key)
+					local v2 = sptsStat(s2.key)
+					if r2 and r2 > 0 and v2 then SPTS.statRate[s2.key] = { rate = r2, value = v2 } end
+				end
 				local st = estStat
 				local cur = sptsStat(st.key)
 				local rate, span = speedOf(st.key)
