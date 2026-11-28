@@ -148,6 +148,7 @@ function SPTS.subMoves(sub)
 end
 
 -- TRAINING SPOTS: one list per Main Train option. at = the stat you need before the hub sends you there
+-- (Body Toughness: real = the BT the area is made for. With at least that much, its damage can't one-shot you.)
 -- (the hub picks the LAST spot in the list you have enough for; with less than the first one, it still uses the first one).
 -- Testing values - change "at" or the CFrames any time.
 SPTS.MODE_KEY = { ["Movement Speed"] = "MS", ["Jump Power"] = "JF", Fist = "FS", ["Body Toughness"] = "BT", Psychic = "PP" }
@@ -159,14 +160,14 @@ SPTS.SPOTS = {
 		{ name = "Jump Power spot", at = 0, cf = CFrame.new(-460.069091796875, 261.6107177734375, 1483.9888916015625, 0.8484405279159546, -7.561325077176662e-08, -0.5292907357215881, 1.0850984466515001e-07, 1, 3.1081025753110225e-08, 0.5292907357215881, -8.380366267601858e-08, 0.8484405279159546) },
 	},
 	["Body Toughness"] = {
-		{ name = "100 BT area",         at = 100,   cf = CFrame.new(365.3988952636719, 249.73130798339844, -444.9299011230469, 0.16098934412002563, 2.9979730697959894e-08, -0.9869561195373535, -3.048168295549658e-08, 1, 2.5403869230444798e-08, 0.9869561195373535, 2.599433202021828e-08, 0.16098934412002563) },
-		{ name = "10K BT area",         at = 10e3,  cf = CFrame.new(358.66314697265625, 263.7174987792969, -492.30523681640625, 0.9736571907997131, -1.785441838819679e-08, 0.22801673412322998, 7.923990352765031e-10, 1, 7.49194697391431e-08, -0.22801673412322998, -7.276519653487412e-08, 0.9736571907997131) },
-		{ name = "100K BT area (Igloo)", at = 100e3, cf = CFrame.new(1634.7552490234375, 268.7886962890625, 2248.580810546875, -0.482649564743042, 8.601809753372436e-08, -0.8758135437965393, -2.4854697855403174e-08, 1, 1.119121861847816e-07, 0.8758135437965393, 7.578245231343317e-08, -0.482649564743042) },
-		{ name = "1M BT area",          at = 700e3, cf = CFrame.new(-2302.684326171875, 992.5628662109375, 1070.8544921875, -0.21917246282100677, -8.346239610546036e-08, 0.9756861329078674, 5.3294794355451813e-08, 1, 9.751409635327946e-08, -0.9756861329078674, 7.337139606988785e-08, -0.21917246282100677) },
-		{ name = "10M BT area",         at = 3e6,   cf = CFrame.new(-1986.154052734375, 714.2738037109375, -1875.56884765625, -0.12522459030151367, 1.021867390704756e-07, -0.9921284317970276, 3.808199977584081e-09, 1, 1.0251682880380031e-07, 0.9921284317970276, 9.059403893729723e-09, -0.12522459030151367) },
-		{ name = "1B BT area",          at = 400e6, cf = CFrame.new(-245.6688232421875, 286.7898864746094, 983.9356079101562, -0.9992689490318298, 4.152802262069599e-07, 0.038231078535318375, 5.846742965331941e-07, 1, 0.0000044196144699526485, -0.038231078535318375, 0.0000044387361413100734, -0.9992689490318298) },
-		{ name = "100B BT area",        at = 50e9,  cf = CFrame.new(-275.1102294921875, 281.4194030761719, 993.6593017578125, -0.7065390944480896, 2.836717349907758e-08, 0.7076740264892578, -1.3914760010891314e-08, 1, -5.397753000124794e-08, -0.7076740264892578, -4.798435071506901e-08, -0.7065390944480896) },
-		{ name = "10T BT area",         at = 4e12,  cf = CFrame.new(-281.7051696777344, 281.4198913574219, 1010.7372436523438, -0.8232418298721313, 4.433037759099534e-08, 0.5676908493041992, -1.911399571952188e-08, 1, -1.058072740534044e-07, -0.5676908493041992, -9.795581235039208e-08, -0.8232418298721313) },
+		{ name = "100 BT area", real = 100,         at = 100,   cf = CFrame.new(365.3988952636719, 249.73130798339844, -444.9299011230469, 0.16098934412002563, 2.9979730697959894e-08, -0.9869561195373535, -3.048168295549658e-08, 1, 2.5403869230444798e-08, 0.9869561195373535, 2.599433202021828e-08, 0.16098934412002563) },
+		{ name = "10K BT area", real = 10e3,         at = 3e3,   cf = CFrame.new(358.66314697265625, 263.7174987792969, -492.30523681640625, 0.9736571907997131, -1.785441838819679e-08, 0.22801673412322998, 7.923990352765031e-10, 1, 7.49194697391431e-08, -0.22801673412322998, -7.276519653487412e-08, 0.9736571907997131) },
+		{ name = "100K BT area (Igloo)", real = 100e3, at = 40e3,  cf = CFrame.new(1634.7552490234375, 268.7886962890625, 2248.580810546875, -0.482649564743042, 8.601809753372436e-08, -0.8758135437965393, -2.4854697855403174e-08, 1, 1.119121861847816e-07, 0.8758135437965393, 7.578245231343317e-08, -0.482649564743042) },
+		{ name = "1M BT area", real = 1e6,          at = 500e3, cf = CFrame.new(-2302.684326171875, 992.5628662109375, 1070.8544921875, -0.21917246282100677, -8.346239610546036e-08, 0.9756861329078674, 5.3294794355451813e-08, 1, 9.751409635327946e-08, -0.9756861329078674, 7.337139606988785e-08, -0.21917246282100677) },
+		{ name = "10M BT area", real = 10e6,         at = 4e6,   cf = CFrame.new(-1986.154052734375, 714.2738037109375, -1875.56884765625, -0.12522459030151367, 1.021867390704756e-07, -0.9921284317970276, 3.808199977584081e-09, 1, 1.0251682880380031e-07, 0.9921284317970276, 9.059403893729723e-09, -0.12522459030151367) },
+		{ name = "1B BT area", real = 1e9,          at = 400e6, cf = CFrame.new(-245.6688232421875, 286.7898864746094, 983.9356079101562, -0.9992689490318298, 4.152802262069599e-07, 0.038231078535318375, 5.846742965331941e-07, 1, 0.0000044196144699526485, -0.038231078535318375, 0.0000044387361413100734, -0.9992689490318298) },
+		{ name = "100B BT area", real = 100e9,        at = 15e6,  cf = CFrame.new(-275.1102294921875, 281.4194030761719, 993.6593017578125, -0.7065390944480896, 2.836717349907758e-08, 0.7076740264892578, -1.3914760010891314e-08, 1, -5.397753000124794e-08, -0.7076740264892578, -4.798435071506901e-08, -0.7065390944480896) },
+		{ name = "10T BT area", real = 10e12,         at = 3e12,  cf = CFrame.new(-281.7051696777344, 281.4198913574219, 1010.7372436523438, -0.8232418298721313, 4.433037759099534e-08, 0.5676908493041992, -1.911399571952188e-08, 1, -1.058072740534044e-07, -0.5676908493041992, -9.795581235039208e-08, -0.8232418298721313) },
 	},
 	Fist = {
 		{ name = "100 FS area",  at = 100,   cf = CFrame.new(434.526123046875, 249.18885803222656, 989.2938232421875, -0.7952089905738831, -7.408980451373282e-08, 0.6063354015350342, -7.372101862301861e-08, 1, 2.550764044428888e-08, -0.6063354015350342, -2.4415760080387372e-08, -0.7952089905738831) },
@@ -208,6 +209,15 @@ SPTS.spotCap = {}
 
 -- Picks the training spot for a Main Train option from your stat.
 -- Returns { spot = {...}, nextSpot = {...} or nil, have = number, key = "BT" ..., best = "...", next = "..." } or nil.
+-- BODY TOUGHNESS has two ways to pick the area (the "Death Grind" toggle under Main Train):
+--   Death Grind ON  : an area from its "at" number (you can tank a few ticks there; you die now and then, that's the point)
+--   Death Grind OFF : an area only from SAFE_X x its recommended BT ("real") - there you don't die. Low HP -> one area back.
+SPTS.deathGrind = true
+SPTS.SAFE_X = 3   -- recommended 100 -> safe at 300 (the same for every BT area)
+function SPTS.spotNeed(mode, s)
+	if mode == "Body Toughness" and not SPTS.deathGrind and s.real then return s.real * SPTS.SAFE_X end
+	return s.at
+end
 function SPTS.spotAdvice(mode)
 	mode = mode or SPTS.mainTrain
 	local list, key = SPTS.SPOTS[mode], SPTS.MODE_KEY[mode]
@@ -216,10 +226,15 @@ function SPTS.spotAdvice(mode)
 	if not have then return nil end
 	local idx = 1
 	for i, s in ipairs(list) do
-		if have >= s.at then idx = i end
+		if have >= SPTS.spotNeed(mode, s) then idx = i end
 	end
 	-- you died at a spot: stay below it until the stat has grown (no death grinding)
 	local cap = SPTS.spotCap[mode]
+	local blockedSpot = cap and list[cap.idx + 1]
+	if cap and blockedSpot and blockedSpot.real and have >= blockedSpot.real then
+		SPTS.spotCap[mode] = nil   -- (you're strong enough for that area: a block there was a mistake)
+		cap = nil
+	end
 	if cap and have >= cap.retryAt then
 		SPTS.spotCap[mode] = nil
 		cap = nil
@@ -228,14 +243,15 @@ function SPTS.spotAdvice(mode)
 	if capped then idx = cap.idx end
 	local spot, nxt = list[idx], list[idx + 1]
 	local a = { spot = spot, nextSpot = nxt, have = have, key = key, idx = idx, list = list }
-	a.below = have < list[1].at and mode ~= "Movement Speed" and mode ~= "Jump Power"   -- not strong enough for the first spot yet
-	a.best = a.below and ("Training where you stand (the first spot needs " .. SPTS.fmt(list[1].at) .. ").") or ("Training spot: " .. spot.name .. ".")
+	a.below = have < SPTS.spotNeed(mode, list[1]) and mode ~= "Movement Speed" and mode ~= "Jump Power"   -- not strong enough for the first spot yet
+	a.best = a.below and ("Training where you stand (the first spot needs " .. SPTS.fmt(SPTS.spotNeed(mode, list[1])) .. ").") or ("Training spot: " .. spot.name .. ".")
 	if capped then
 		a.next = ("Died in one hit at %s - tries again at %s %s (you have %s, %s to go)"):format(
 			nxt.name, SPTS.fmt(cap.retryAt), SPTS_STAT_NAME[key], SPTS.fmt(have), SPTS.fmt(cap.retryAt - have))
 	elseif nxt then
+		local need = SPTS.spotNeed(mode, nxt)
 		a.next = ("%s opens at %s %s - you have %s, %s to go"):format(
-			nxt.name, SPTS.fmt(nxt.at), SPTS_STAT_NAME[key], SPTS.fmt(have), SPTS.fmt(nxt.at - have))
+			nxt.name, SPTS.fmt(need), SPTS_STAT_NAME[key], SPTS.fmt(have), SPTS.fmt(math.max(need - have, 0)))
 	else
 		a.next = "This is the last spot in the list."
 	end
@@ -1925,13 +1941,25 @@ do
 		SPTS.wakeEquip = true
 		if subEntry._refresh then subEntry._refresh(pickOpt) end
 	end
-	local subShown, subSlide = nil, 0
-	local function showSub(show, animate)
-		local row = subEntry._row
-		if not row or subShown == show then return end
-		subShown = show
-		subSlide = subSlide + 1
-		local my = subSlide
+	-- TOGGLE "Death Grind": only shown for Main Train = Body Toughness (slides down / up like Sub Train)
+	local grindEntry = {
+		type = "toggle", name = "Death Grind", icon = "💀", default = true,
+		desc = "ON: harder BT areas, dies then rests 30 s one area lower. OFF: safe areas only (3x recommended), heals one area back.",
+		callback = function(v)
+			SPTS.deathGrind = v == true
+			SPTS.spotCap["Body Toughness"] = nil
+			SPTS.wakeEquip = true
+		end,
+	}
+	local slideState = {}
+	local function slideRow(entry, show, animate)
+		local row = entry._row
+		local stt = slideState[entry] or { shown = nil, n = 0 }
+		slideState[entry] = stt
+		if not row or stt.shown == show then return end
+		stt.shown = show
+		stt.n = stt.n + 1
+		local my = stt.n
 		row.ClipsDescendants = true
 		local st = row:FindFirstChildOfClass("UIStroke")
 		local function tw(o, props, t, style, dir)
@@ -1950,8 +1978,14 @@ do
 		else               -- slides up (closes)
 			tw(row, { Size = UDim2.fromOffset(1066, 0) }, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 			if st then tw(st, { Transparency = 1 }, 0.18) end
-			task.delay(0.24, function() if my == subSlide and row.Parent then row.Visible = false end end)
+			task.delay(0.24, function() if my == stt.n and row.Parent then row.Visible = false end end)
 		end
+	end
+	local subShown
+	local function showSub(show, animate)
+		if subEntry._row then subShown = show end
+		slideRow(subEntry, show, animate)
+		slideRow(grindEntry, SPTS.mainTrain == "Body Toughness", animate)
 	end
 
 	-- writes the advice into the two rows (their description line)
@@ -1996,6 +2030,7 @@ do
 			end,
 		},
 		subEntry,
+		grindEntry,
 		(function()
 			-- TOGGLE "Auto Equip Best Weight": wears the best leg weight for your Main Train and switches when needed.
 			-- Uses the game's own remote: RemoteEvent:FireServer({ "EquipWeight_Request", n })  n = 1 for 100 LB, 2 for 1 TON ... (order of SPTS.LEGS), 0 = take it off
@@ -2004,8 +2039,30 @@ do
 			-- * When the game says "Your leg weight is too heavy to train <stat>!", it goes one weight lower for that mode
 			--   and tries the heavier one again once the stat has grown 30 %.
 			local on, lastSent, lastSentAt, runId = false, nil, 0, 0
+			-- after dying the game takes your weight off: forget what was sent, so it is equipped again after the respawn
+			connect(player.CharacterAdded, function()
+				lastSent = nil
+				task.delay(1.5, function() lastSent = nil; SPTS.wakeEquip = true end)
+			end)
 			-- training spots live in SPTS.SPOTS (top of the script): the hub keeps you within SPOT_RADIUS of the right one (checked every SPOT_CHECK s)
 			local SPOT_RADIUS, SPOT_CHECK = 20, 5
+			-- SPOTS CLOSE TOGETHER (like the 1B / 100B / 10T BT rooms, only 18-42 studs apart): a 20-stud leash would let you
+			-- wander into the next (deadly) room. So every spot gets its own leash: a third of the way to the nearest OTHER
+			-- spot (between 3 and SPOT_RADIUS studs), and spots with a leash under 15 studs are checked every second.
+			local TIGHT_CHECK = 1
+			local leashOf = {}
+			do
+				local all = {}
+				for _, list in pairs(SPTS.SPOTS) do for _, sp in ipairs(list) do all[#all + 1] = sp end end
+				for _, sp in ipairs(all) do
+					local nearest = math.huge
+					for _, other in ipairs(all) do
+						local d = (other.cf.Position - sp.cf.Position).Magnitude
+						if d > 1 and d < nearest then nearest = d end   -- (d <= 1: the same place used twice, like 100 BT / MS)
+					end
+					leashOf[sp.cf] = math.clamp(nearest / 3, 3, SPOT_RADIUS)
+				end
+			end
 			local lastSpotCheck, lastMode = 0, nil
 			-- HEALTH SAFETY (Body Toughness only):
 			--   A BT area hurts you in "ticks". The hub remembers how much one tick takes (the biggest of the last few).
@@ -2017,6 +2074,9 @@ do
 			local ONE_HIT_RETRY = 1.10   -- after a one-hit death, try that area again at +10 % stat
 			local HP_MODES = { ["Body Toughness"] = true }   -- only BT areas hurt you
 			local atIdx, healing, diedChar = nil, false, nil
+			-- DEATH GRIND (Body Toughness, see spotStep): train at your spot until you die, REST_TIME seconds one spot lower, again.
+			local REST_TIME = 30
+			local grindDied, restUntil = false, 0
 			local spotCF = nil   -- the exact spot you were sent to (the W / S tapping stays close to it)
 			-- BELOW THE FIRST SPOT (BT / Fist under 100, Psychic under 1M): no teleport. You train right where you stand
 			-- (BT uses push-ups, key 2), and if your HP is about to run out you are put back where training started.
@@ -2041,7 +2101,7 @@ do
 				local char = player.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				if not hrp then return end
-				if (hrp.Position - spot.Position).Magnitude > SPOT_RADIUS then
+				if (hrp.Position - spot.Position).Magnitude > (leashOf[spot] or SPOT_RADIUS) then
 					hrp.AssemblyLinearVelocity = Vector3.zero
 					hrp.CFrame = spot
 				end
@@ -2088,14 +2148,76 @@ do
 				end
 				if SPTS.belowMin then SPTS.belowMin, belowAnchor = nil, nil end
 
+				-- BODY TOUGHNESS: NO HEALING. You stay at your BT spot until you DIE. After you respawn you train REST_TIME seconds at
+				-- the spot one lower (the "okay" one), then back to your spot. Repeat.
+				--   Your spot = the best one your BT is at (its "at" number: 100B area from 15M).
+				--   Died there in ONE hit (not a single tick survived, and not killed by a player) -> that spot is too strong for
+				--   now: skipped until your BT grew ONE_HIT_RETRY (10 %).
+				if HP_MODES[mode] and SPTS.deathGrind then
+					local tgt = sa.idx
+					local restIdx = math.max(tgt - 1, 1)
+					if hum.Health <= 0 then
+						if diedChar ~= char then
+							diedChar = char
+							local spotNow = atIdx and list[atIdx]
+							local tag = hum:FindFirstChild("creator")
+							local byPlayer = tag and tag:IsA("ObjectValue") and tag.Value ~= nil
+							if spotNow and atIdx > 1 and #ticks == 0 and not byPlayer then
+								SPTS.spotCap[mode] = { idx = atIdx - 1, retryAt = sa.have * ONE_HIT_RETRY }
+								SPTS.log("death", ("Died in one hit at %s - too strong for now, skipped until %s BT"):format(spotNow.name, SPTS.fmt(sa.have * ONE_HIT_RETRY)))
+							elseif spotNow then
+								SPTS.log("death", ("Died at %s%s - %ds at %s, then back"):format(spotNow.name,
+									byPlayer and (" (killed by " .. tostring(tag.Value) .. ")") or "", REST_TIME, list[math.max(atIdx - 1, 1)].name))
+							end
+							grindDied = true
+						end
+						atIdx, healing, lastHealth, ticks = nil, false, nil, {}
+						return
+					end
+					if grindDied then grindDied, restUntil = false, os.clock() + REST_TIME end   -- respawned: the rest starts now
+					local resting = os.clock() < restUntil and tgt > 1
+					local want = resting and restIdx or tgt
+					local changed = want ~= atIdx
+					if changed then lastHealth, ticks = nil, {} end   -- new spot: count its ticks from scratch
+					local tick = tickDamage(hum)
+					atIdx, healing = want, false
+					spotCF = list[want].cf
+					SPTS.currentSpot = { mode = mode, name = list[want].name }
+					local every = ((leashOf[list[want].cf] or SPOT_RADIUS) < 15) and TIGHT_CHECK or SPOT_CHECK
+					if changed or force or os.clock() - lastSpotCheck >= every then
+						lastSpotCheck = os.clock()
+						pcall(keepAtSpot, list[want].cf)
+					end
+					if not SPTS.MODE_STAT[mode] then
+						if resting then
+							FX.Status.set("equip", ("Resting at %s after dying - back to %s in %ds"):format(list[want].name, list[tgt].name, math.ceil(restUntil - os.clock())))
+						else
+							FX.Status.set("equip", ("Training BT at %s until you die  ·  HP %d%%%s"):format(list[want].name, math.floor(hp * 100),
+								tick > 0 and (", " .. math.min(math.floor(hum.Health / tick), 999) .. " ticks left") or ""))
+						end
+					end
+					return
+				end
+
 				-- died: only a ONE-HIT death (not a single tick survived there) marks the area as too strong
 				if hum.Health <= 0 then
 					if diedChar ~= char then
 						diedChar = char
+						-- a ONE-HIT death only blocks the area when the AREA could have done it:
+						--   not killed by a player (the game's "creator" tag), and your BT is under what the area is made for
+						local tag = hum:FindFirstChild("creator")
+						local byPlayer = tag and tag:IsA("ObjectValue") and tag.Value ~= nil
+						local spotNow = atIdx and list[atIdx]
+						local areaCould = spotNow and (not spotNow.real or sa.have < spotNow.real)
 						if HP_MODES[mode] and atIdx and atIdx > 1 and #ticks == 0 then
-							SPTS.spotCap[mode] = { idx = atIdx - 1, retryAt = sa.have * ONE_HIT_RETRY }
-							SPTS.log("retreat", ("Died in one hit at %s - skipped until %s %s"):format(
-								list[atIdx].name, SPTS.fmt(sa.have * ONE_HIT_RETRY), sa.key))
+							if byPlayer or not areaCould then
+								SPTS.log("death", ("Died at %s, but not from the area (%s) - keeps training there"):format(
+									spotNow.name, byPlayer and ("killed by " .. tostring(tag.Value)) or "your BT is far above it"))
+							else
+								SPTS.spotCap[mode] = { idx = atIdx - 1, retryAt = sa.have * ONE_HIT_RETRY }
+								SPTS.log("retreat", ("Died in one hit at %s - skipped until %s %s"):format(
+									list[atIdx].name, SPTS.fmt(sa.have * ONE_HIT_RETRY), sa.key))
+							end
 						end
 						atIdx, healing, lastHealth, ticks = nil, false, nil, {}
 					end
@@ -2107,13 +2229,19 @@ do
 				local ticksLeft = tick > 0 and math.floor(hum.Health / tick) or math.huge
 				local danger = tick > 0 and hum.Health <= tick * TICKS_LEFT
 
+				-- RISKY = the target area is stronger than you are made for (your BT under the BT it is made for: the early
+				-- "death grind" thresholds). Only then is low HP a reason to heal one area lower first. If you are above it
+				-- (e.g. 10B BT at the 1B area) you go straight there, even with low HP (after Hunt for example) - the 2-tick
+				-- check still pulls you out if it ever really gets dangerous.
+				local tSpot = list[target]
+				local risky = (tSpot and tSpot.real) and (sa.have < tSpot.real) or false
 				local want
 				if not HP_MODES[mode] then
 					-- Fist / Psychic / Movement Speed / Jump Power: no HP safety, just the best spot
 					healing, want = false, target
 				elseif not atIdx then
 					-- just started (or respawned / switched mode): HP under 70 % -> heal one spot lower first
-					if hp < HP_BACK and target > 1 then want, healing = target - 1, true else want = target end
+					if risky and hp < HP_BACK and target > 1 then want, healing = target - 1, true else want, healing = target, false end
 				elseif danger and atIdx > 1 then
 					healing, want = true, atIdx - 1   -- about to die here: one spot back
 					SPTS.log("retreat", ("HP %d%% at %s (%d ticks left) - went back to %s to heal"):format(
@@ -2125,7 +2253,7 @@ do
 					else
 						want = math.min(atIdx, target)
 					end
-				elseif target > atIdx and hp < HP_BACK then
+				elseif risky and target > atIdx and hp < HP_BACK then
 					healing, want = true, atIdx   -- a new spot is open: move up once HP is 70 %+
 				else
 					want = target
@@ -2137,7 +2265,8 @@ do
 				atIdx = want
 				spotCF = list[want].cf
 				SPTS.currentSpot = { mode = mode, name = list[want].name }
-				if changed or force or os.clock() - lastSpotCheck >= SPOT_CHECK then
+				local every = ((leashOf[list[want].cf] or SPOT_RADIUS) < 15) and TIGHT_CHECK or SPOT_CHECK
+				if changed or force or os.clock() - lastSpotCheck >= every then
 					lastSpotCheck = os.clock()
 					pcall(keepAtSpot, list[want].cf)
 				end
@@ -2229,7 +2358,7 @@ do
 			-- (you barely leave your spot) and press Space now and then to jump.
 			local WIGGLE_HOLD, JUMP_EVERY = 0.07, 0.6   -- seconds a W / S tap is held, seconds between jumps
 			-- spots where jumping glitches you: there it only taps W / S (Movement Speed), no Space
-			local NO_JUMP = { ["1B FS area"] = true }
+			local NO_JUMP = { ["1B FS area"] = true, ["100B BT area"] = true, ["10T BT area"] = true }   -- (100B+ BT lava is tiny: jumping loses gains)
 			local STEER = 1      -- studs: further than this in front of / behind the spot -> only the key that walks you back is tapped
 			local LEASH = 4      -- studs: further than this from the spot -> put back on the spot right away
 			local MOVE_VK = { W = 0x57, S = 0x53, Space = 0x20 }
@@ -2465,7 +2594,7 @@ do
 		nextRow,
 	}
 
-	local mainEntry, autoEntry = trainEntries[1], trainEntries[3]
+	local mainEntry, autoEntry = trainEntries[1], trainEntries[4]
 
 	------------------------------------------------------------------ QUEST page: Auto Quest
 	-- Reads the game's quest panels (PlayerGui.ScreenGui.<Panel>.MaxFrame1..20 -> QuestTxt / ProgTxt / RewardTxt) and trains
@@ -3380,8 +3509,8 @@ end
 --   2. every frame, stacks every alive target near you on ONE spot in front of you ("Hold" - the server keeps sending them back)
 --   3. aims at the middle of that stack (turns you + keeps the mouse on it) and presses R again and again
 --   4. all of them dead -> back to what you were doing (Auto Train / Auto Quest) for the RESPAWN time, then back to kill again
---   5. SAFETY: HP can't take 2 more of their hits -> leave and heal to 70 %, then come back.
---      Died DEATHS_STOP times in a row without a kill -> too strong for now: Auto Kill switches itself off.
+--   5. Fights to the death (no healing / leaving).
+--      Only fights NPCs where your Fist + Body is at least the recommended TP. Died there -> not again until +50 % Fist + Body.
 -- Auto Train pauses while this runs. Every kill goes to the Logs.
 do
 	-- every target: name in the dropdown, the NPC name(s) it kills, where to stand, and a requirement (only the Bully has one)
@@ -3389,7 +3518,7 @@ do
 	local TARGETS = {
 		{ name = "Bully", names = { "bully" }, needs = true,
 			cf = CFrame.new(487.5634460449219, 268.9897766113281, 714.3307495117188, 0.05513054132461548, 8.873345791471365e-08, -0.9984791278839111, 6.223269366500972e-08, 1, 9.2304766496909e-08, 0.9984791278839111, -6.72268569701373e-08, 0.05513054132461548) },
-		{ name = "Gangster", names = { "gangster" },
+		{ name = "Gangster", names = { "gangster" }, needBT = 16e9, needFS = 10e9,   -- (tested: no deaths from here)
 			cf = CFrame.new(-293.8670959472656, 256.8087158203125, -147.87734985351562, -0.21917244791984558, -6.264077256901146e-08, 0.9756861329078674, -4.174207290930099e-08, 1, 5.482507248188995e-08, -0.9756861329078674, -2.871101578705293e-08, -0.21917244791984558) },
 		{ name = "Crusher", names = { "crusher" },
 			cf = CFrame.new(-290.7724304199219, 247.85691833496094, -630.3199462890625, 0.8073667883872986, -2.834113743688249e-08, 0.5900499224662781, -1.7285405107259066e-08, 1, 7.16834236413888e-08, -0.5900499224662781, -6.80740654956935e-08, 0.8073667883872986) },
@@ -3417,8 +3546,8 @@ do
 	-- MODES: one target, "Multiple" (your Priority 1-5 list) or "ALL" (every NPC, weakest first = the game's own set order)
 	--   Multiple / ALL: when the target is cleared, its respawn timer starts and the hub goes to the NEXT target that is ready
 	--   (instead of waiting); nothing ready -> trains until the soonest one is back.
-	--   ALL: a kill marks the NPC "Possible"; dying there before any kill marks it "Not possible" (skipped until your BT or Fist
-	--   grew RETEST_GROWTH). The results are saved in WORST - SPTS/hunt_results.json.
+	--   ALL: a kill marks the NPC "Possible"; dying there marks it "Not possible" (skipped until your Fist + Body
+	--   grew RETEST_GROWTH, every mode). The results are saved in WORST - SPTS/hunt_results.json.
 	local ALL_ORDER = { "Bully", "Gangster", "Crusher", "Scarface", "The Bolt", "Primal", "Rogue", "Slayer", "Champion", "Overlord" }
 	local mode = "single"
 	local picks = { "Bully", "Gangster", "None", "None", "None" }   -- Multiple: Priority 1..5
@@ -3441,8 +3570,8 @@ do
 	--   the difficulty out for YOU), Shard / Armor drop rates. Loaded from anywhere, so the hub knows before going there.
 	-- TP for fighting = Fist Strength + Body Toughness ONLY (Psychic, Speed and Jump don't help in a fight).
 	-- The board's own "EASY / IMPOSSIBLE" is NOT used: the game counts Psychic too, so it says EASY when you'd get one-shot.
-	-- An NPC counts as beatable when your Fist + Body is at least FIGHT_MARGIN x its recommended TP.
-	local FIGHT_MARGIN = 1.5
+	-- An NPC counts as beatable when your Fist + Body is at least its recommended TP (the minimum).
+	local FIGHT_MARGIN = 1
 	local boards, boardsAt = {}, 0
 	local function readBoards()
 		if os.clock() - boardsAt < 5 then return boards end
@@ -3475,29 +3604,38 @@ do
 		if not (fs and bt) then return nil end
 		return fs + bt
 	end
-	-- too strong for you (yet): your Fist + Body is under FIGHT_MARGIN x its recommended TP
+	-- too strong for you (yet): your Fist + Body is under its recommended TP
 	-- (no board / no reading -> not blocked here; the death check still protects you)
 	local function impossible(name)
+		local own = TARGET_BY[name]
+		if own and own.needBT then   -- this NPC has its own tested minimum (Gangster: 16B Body + 10B Fist)
+			local bt, fs = sptsStat("BT"), sptsStat("FS")
+			return not (bt and fs and bt >= own.needBT and fs >= (own.needFS or 0))
+		end
 		local b = readBoards()[name]
 		local tp = myTP()
 		if not (b and b.req and tp) then return false end
 		return tp < b.req * FIGHT_MARGIN
 	end
-	-- ALL: is this NPC worth a (re)try? ("Not possible" ones only after your stats grew)
+	-- DEATH LOCK (every mode): you died at this NPC -> it is not visited again until your Fist + Body grew 50 %
+	-- (RETEST_GROWTH) since that death. Saved in hunt_results.json, so it survives re-executing.
+	local function retestTP(r)
+		if r.tp then return r.tp * RETEST_GROWTH end
+		if r.bt and r.fs then return (r.bt + r.fs) * RETEST_GROWTH end
+		return nil
+	end
 	local function allowedInAll(name)
 		local r = results[name]
 		if not r or r.status ~= "no" then return true end
-		local bt, fs = sptsStat("BT"), sptsStat("FS")
-		return (bt and r.bt and bt >= r.bt * RETEST_GROWTH) or (fs and r.fs and fs >= r.fs * RETEST_GROWTH) or false
+		local need, tp = retestTP(r), myTP()
+		return (need and tp and tp >= need) and true or false
 	end
-	local HEAL_TO     = 0.70   -- after leaving to heal, come back at this much HP
-	local HITS_LEFT   = 2      -- leave when your HP can't take this many more of their hits
-	local DEATHS_STOP = 2      -- died this many times in a row without a kill -> Auto Kill switches off
+	local function locked(name) return not allowedInAll(name) end
 	local AREA_LEASH = 80    -- studs: further than this from the target's area -> back to it
 	local PULL_RANGE = 300   -- studs: targets this close to you are pulled
 	local R_EVERY    = 0.35  -- seconds between R presses
 	local SCAN_EVERY = 1.5   -- seconds between map scans for Bullies (scanning is slow)
-	local STACK_DIST = 6     -- studs in front of you where every Bully is stacked (and where R aims)
+	local STACK_DIST = 6     -- studs from you, on the line your mouse points along, where every target is stacked
 	local RESPAWN    = 15    -- seconds a Bully needs to respawn: after clearing them, you train meanwhile and come back
 	local VIM_ok, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
 
@@ -3573,6 +3711,7 @@ do
 					if impossible(disp) then blocked = true end
 				end
 			end
+			if t and locked(t.name) then blocked = true end   -- died there: not until +50 % Fist + Body
 			if t and not seen[n] and not blocked and (not t.needs or canHunt()) then
 				seen[n] = true
 				list[#list + 1] = t
@@ -3642,8 +3781,8 @@ do
 			local cache, cacheAt, lastR = nil, 0, 0
 			local tracked = {}   -- Bully humanoid -> true while alive (to count kills)
 			local pulled = 0
-			local away, awayUntil, lastKillAt = false, 0, 0   -- away = training while the targets respawn (or healing)
-			local healing, hits, lastHp = false, {}, nil       -- safety: your HP and the size of their hits
+			local away, awayUntil, lastKillAt = false, 0, 0   -- away = training while the targets respawn
+			local healing, hits, lastHp = false, {}, nil       -- (leftover, not used for leaving anymore)
 			local deathsInRow, deadNow = 0, false
 			local visitKills, arrivedAt = 0, os.clock()   -- kills at the current target this visit / when you got there
 			if mode ~= "single" then
@@ -3682,7 +3821,31 @@ do
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				if not (hrp and hum and hum.Health > 0 and cache) then pulled = 0 return end
-				local spot = CFrame.new(hrp.Position) * target.cf.Rotation * CFrame.new(0, 0, -STACK_DIST)
+				-- STAY ON THE CFRAME: their hits push you around, so you are put back on the target's spot every frame
+				-- (only the position: the way you face and the camera stay yours)
+				local off = hrp.Position - target.cf.Position
+				if off.Magnitude > 2 then
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					hrp.CFrame = CFrame.new(target.cf.Position) * (hrp.CFrame - hrp.CFrame.Position)
+				end
+				-- R fires wherever the game thinks your MOUSE points (it sends no position), so instead of moving the mouse the
+				-- Bullies are stacked ON THAT LINE: STACK_DIST studs from you, in the direction your mouse points.
+				local spot
+				local cam = workspace.CurrentCamera
+				if cam then
+					local m = UserInputService:GetMouseLocation()
+					local ray = cam:ViewportPointToRay(m.X, m.Y)
+					local params = RaycastParams.new()
+					local ignore = { char }
+					for _, b in ipairs(cache) do if b.root.Parent then ignore[#ignore + 1] = b.root.Parent end end
+					params.FilterDescendantsInstances = ignore
+					params.FilterType = Enum.RaycastFilterType.Exclude
+					local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+					local aimAt3 = hit and hit.Position or (ray.Origin + ray.Direction * 1000)
+					local dir = aimAt3 - hrp.Position
+					if dir.Magnitude > 1 then spot = CFrame.new(hrp.Position + dir.Unit * STACK_DIST) end
+				end
+				spot = spot or (CFrame.new(hrp.Position) * target.cf.Rotation * CFrame.new(0, 0, -STACK_DIST))
 				local n = 0
 				for _, b in ipairs(cache) do
 					if b.hum.Parent and b.hum.Health > 0 and (b.root.Position - hrp.Position).Magnitude < PULL_RANGE then
@@ -3694,25 +3857,22 @@ do
 					end
 				end
 				pulled = n
-				if n > 0 then pcall(aimAt, hrp, spot.Position) end   -- (the middle of the stack = the middle of every Bully)
+				-- (no mouse moving anymore: R goes where your mouse points, and that's exactly where they stand)
 			end)
 
 			task.spawn(function()
 				while on and alive and my == runId do
 					-- training while the Bullies respawn: Auto Train / Auto Quest run again, then it comes back
-					if away and healing then
-						-- healing (Auto Train runs meanwhile): back when HP is HEAL_TO again
-						local ch = player.Character
-						local hh = ch and ch:FindFirstChildOfClass("Humanoid")
-						local frac = (hh and hh.MaxHealth > 0) and hh.Health / hh.MaxHealth or 0
-						if frac >= HEAL_TO then
-							away, healing, cache, arrivedAt = false, false, nil, os.clock()
-							SPTS.huntActive = true
-						else
-							FX.Status.set("hunt", ("Healing (HP %d%%) - back to %s at %d%%"):format(math.floor(frac * 100), target.name, math.floor(HEAL_TO * 100)))
-							task.wait(0.25)
-							continue
-						end
+					-- DIED HERE BEFORE (single target): don't go back until your Fist + Body grew 50 %. Train meanwhile.
+					if mode == "single" and locked(target.name) then
+						SPTS.huntActive = false
+						local r, tp = results[target.name], myTP()
+						local need = r and retestTP(r)
+						FX.Status.set("hunt", ("Died at %s - back at %s TP (you have %s)"):format(target.name,
+							need and SPTS.fmt(need) or "?", tp and SPTS.fmt(tp) or "?"))
+						away, healing, cache = false, false, nil
+						task.wait(1)
+						continue
 					end
 					if away then
 						local left = awayUntil - os.clock()
@@ -3729,21 +3889,6 @@ do
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
 					local hum = char and char:FindFirstChildOfClass("Humanoid")
 					if hrp and hum and hum.Health > 0 then
-						-- SAFETY: can your HP take 2 more of their hits? (a "hit" = HP lost since the last check, biggest of the last few)
-						local h = hum.Health
-						if lastHp and h < lastHp - hum.MaxHealth * 0.002 then
-							hits[#hits + 1] = lastHp - h
-							if #hits > 4 then table.remove(hits, 1) end
-						end
-						lastHp = h
-						local big = 0
-						for _, d in ipairs(hits) do big = math.max(big, d) end
-						if big > 0 and h <= big * HITS_LEFT then
-							away, healing, hits, lastHp = true, true, {}, nil
-							SPTS.huntActive = false   -- Auto Train takes you back to its spot to heal
-							SPTS.log("retreat", ("HP %d%% at %s - left to heal (back at %d%%)"):format(math.floor(h / hum.MaxHealth * 100), target.name, math.floor(HEAL_TO * 100)))
-							continue
-						end
 						-- stay at the target's area
 						if (hrp.Position - target.cf.Position).Magnitude > AREA_LEASH then
 							hrp.AssemblyLinearVelocity = Vector3.zero
@@ -3764,7 +3909,7 @@ do
 								deathsInRow = 0
 								visitKills = visitKills + 1
 								killsBy[target.name] = (killsBy[target.name] or 0) + 1
-								if mode == "ALL" and (not results[target.name] or results[target.name].status ~= "yes") then
+								if not results[target.name] or results[target.name].status ~= "yes" then
 									results[target.name] = { status = "yes" }
 									saveResults()
 									SPTS.log("hunt", target.name .. " is Possible (killed one)")
@@ -3807,26 +3952,15 @@ do
 							deadNow = true
 							deathsInRow = deathsInRow + 1
 							hits, lastHp = {}, nil
-							if mode ~= "single" then
-								-- Multiple / ALL: died before killing one here -> skip it (ALL: "Not possible" until you are stronger)
-								if visitKills == 0 then
-									if mode == "ALL" then
-										results[target.name] = { status = "no", bt = sptsStat("BT"), fs = sptsStat("FS") }
-										saveResults()
-										SPTS.log("death", target.name .. " is Not possible for now (died before killing one)")
-									else
-										readyAt[target.name] = os.clock() + 120
-										SPTS.log("death", ("Died at %s before a kill - skipping it for 2 minutes"):format(target.name))
-									end
-								else
-									readyAt[target.name] = os.clock() + RESPAWN
-								end
-								deathsInRow = 0
-								moveOn("Died at " .. target.name)
-							elseif deathsInRow >= DEATHS_STOP then
-								SPTS.log("death", ("Died %d times in a row at %s without a kill - Auto Kill switched off (too strong for now)"):format(deathsInRow, target.name))
-								task.defer(function() if entry._setUI then entry._setUI(false) end end)
-							end
+							-- died here (any mode): not going back until your Fist + Body grew 50 %
+							local tp = myTP()
+							results[target.name] = { status = "no", bt = sptsStat("BT"), fs = sptsStat("FS"), tp = tp }
+							saveResults()
+							SPTS.log("death", ("Died at %s - not going back until your Fist + Body reaches %s (+50%%)"):format(
+								target.name, tp and SPTS.fmt(tp * RETEST_GROWTH) or "?"))
+							deathsInRow = 0
+							away, healing = false, false
+							if mode ~= "single" then moveOn("Died at " .. target.name) end
 						end
 						FX.Status.set("hunt", "Waiting: respawning")
 					end
@@ -4099,7 +4233,10 @@ do
 							elseif bd and not nextN then nextN = n end
 						end
 						local t = ("You: %s TP (Fist + Body)  ·  Can fight: %s"):format(tp and SPTS.fmt(tp) or "?", #can > 0 and table.concat(can, ", ") or "none yet")
-						if nextN then
+						if nextN and TARGET_BY[nextN] and TARGET_BY[nextN].needBT then
+							local o = TARGET_BY[nextN]
+							t = t .. ("  ·  Next: %s at %s Body + %s Fist"):format(nextN, SPTS.fmt(o.needBT), SPTS.fmt(o.needFS or 0))
+						elseif nextN then
 							local bd = b[nextN]
 							local need = bd.req and bd.req * FIGHT_MARGIN
 							t = t .. ("  ·  Next: %s (Tier %s) at %s%s"):format(nextN, tostring(bd.tier or "?"), need and SPTS.fmt(need) or "?",
@@ -4124,8 +4261,8 @@ do
 					local t = "Possible: " .. (#yes > 0 and table.concat(yes, ", ") or "none yet")
 					if blocked then
 						local r = results[blocked]
-						t = t .. ("   |   Stops at %s - re-test at %s BT or %s Fist"):format(blocked,
-							r.bt and SPTS.fmt(r.bt * RETEST_GROWTH) or "?", r.fs and SPTS.fmt(r.fs * RETEST_GROWTH) or "?")
+						t = t .. ("   |   Stops at %s - re-test at %s %s (Fist + Body)"):format(blocked,
+							retestTP(r) and SPTS.fmt(retestTP(r)) or "?", "TP")
 					elseif untested > 0 then
 						t = t .. ("   |   %d not tested yet"):format(untested)
 					end
