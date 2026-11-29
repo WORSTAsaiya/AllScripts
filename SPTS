@@ -163,7 +163,7 @@ SPTS.SPOTS = {
 		{ name = "Jump Power spot", at = 0, cf = CFrame.new(-460.069091796875, 261.6107177734375, 1483.9888916015625, 0.8484405279159546, -7.561325077176662e-08, -0.5292907357215881, 1.0850984466515001e-07, 1, 3.1081025753110225e-08, 0.5292907357215881, -8.380366267601858e-08, 0.8484405279159546) },
 	},
 	["Body Toughness"] = {
-		{ name = "100 BT area", real = 100,         at = 5,     afk = 300,  cf = CFrame.new(365.3988952636719, 249.73130798339844, -444.9299011230469, 0.16098934412002563, 2.9979730697959894e-08, -0.9869561195373535, -3.048168295549658e-08, 1, 2.5403869230444798e-08, 0.9869561195373535, 2.599433202021828e-08, 0.16098934412002563) },
+		{ name = "100 BT area", real = 100,         at = 40,    afk = 300,  cf = CFrame.new(365.3988952636719, 249.73130798339844, -444.9299011230469, 0.16098934412002563, 2.9979730697959894e-08, -0.9869561195373535, -3.048168295549658e-08, 1, 2.5403869230444798e-08, 0.9869561195373535, 2.599433202021828e-08, 0.16098934412002563) },
 		{ name = "10K BT area", real = 10e3,         at = 500,   afk = 35e3,  cf = CFrame.new(358.66314697265625, 263.7174987792969, -492.30523681640625, 0.9736571907997131, -1.785441838819679e-08, 0.22801673412322998, 7.923990352765031e-10, 1, 7.49194697391431e-08, -0.22801673412322998, -7.276519653487412e-08, 0.9736571907997131) },
 		{ name = "100K BT area (Igloo)", real = 100e3, at = 5e3,   afk = 360e3,  cf = CFrame.new(1634.7552490234375, 268.7886962890625, 2248.580810546875, -0.482649564743042, 8.601809753372436e-08, -0.8758135437965393, -2.4854697855403174e-08, 1, 1.119121861847816e-07, 0.8758135437965393, 7.578245231343317e-08, -0.482649564743042) },
 		{ name = "1M BT area", real = 1e6,          at = 50e3,  afk = 3.6e6,  cf = CFrame.new(-2302.684326171875, 992.5628662109375, 1070.8544921875, -0.21917246282100677, -8.346239610546036e-08, 0.9756861329078674, 5.3294794355451813e-08, 1, 9.751409635327946e-08, -0.9756861329078674, 7.337139606988785e-08, -0.21917246282100677) },
@@ -2489,8 +2489,8 @@ do
 			-- MOVE + JUMP: while Sub Train is "Movement/Jump", tap W and S quickly one after the other
 			-- (you barely leave your spot) and press Space now and then to jump.
 			local WIGGLE_HOLD, JUMP_EVERY = 0.07, 0.6   -- seconds a W / S tap is held, seconds between jumps
-			-- spots where jumping glitches you: there it only taps W / S (Movement Speed), no Space
-			local NO_JUMP = { ["1B FS area"] = true, ["100B FS area"] = true, ["10T FS area"] = true, ["100B BT area"] = true, ["10T BT area"] = true }   -- (small areas: jumping loses gains)
+			-- jumping only helps in a few areas: everywhere else it only taps W / S (Movement Speed), no Space
+			local JUMP_OK = { ["1M BT area"] = true, ["10M BT area"] = true, ["1B BT area"] = true }   -- the ONLY areas where it jumps (everywhere else: W / S only)
 			local STEER = 1      -- studs: further than this in front of / behind the spot -> only the key that walks you back is tapped
 			local LEASH = 4      -- studs: further than this from the spot -> put back on the spot right away
 			local MOVE_VK = { W = 0x57, S = 0x53, Space = 0x20 }
@@ -2581,7 +2581,7 @@ do
 								tap(Enum.KeyCode.W); tap(Enum.KeyCode.S)
 							end
 							local here = SPTS.currentSpot and SPTS.currentSpot.name
-							if os.clock() - lastJump >= JUMP_EVERY and not NO_JUMP[here or ""] then
+							if os.clock() - lastJump >= JUMP_EVERY and JUMP_OK[here or ""] then
 								lastJump = os.clock()
 								keyState(Enum.KeyCode.Space, true); task.wait(0.05); keyState(Enum.KeyCode.Space, false)
 							end
@@ -4028,7 +4028,12 @@ do
 			local cache, cacheAt, lastR = nil, 0, 0
 			local tracked = {}   -- Bully humanoid -> true while alive (to count kills)
 			local pulled = 0
-			local aimPos = nil   -- the middle of the pulled NPCs (the punch is aimed here)
+			local aimPos = nil   -- where the next punch goes (the middle of the stack, or the closest NPC's real spot)
+			-- SMART PULL: pulling only works when the server accepts the NPCs' new spot (it does on some devices / executors, not on
+			-- others). So every visit starts by pulling; if 2 punches in a row at a pulled stack take NO health off any of them,
+			-- pulling doesn't work here -> for the rest of this visit the NPCs are punched where they really are (closest first).
+			local pullOk, missStreak, lastStack, lastPunch = true, 0, {}, nil
+			local function newVisit() pullOk, missStreak, lastPunch = true, 0, nil end
 			local away, awayUntil, lastKillAt = false, 0, 0   -- away = training while the targets respawn
 			local healing, hits, lastHp = false, {}, nil       -- (leftover, not used for leaving anymore)
 			local deathsInRow, deadNow = 0, false
@@ -4040,6 +4045,7 @@ do
 				SPTS.log("hunt", ("%s - now hunting %s"):format(why, t.name))
 				target = t
 				cache, hits, lastHp, visitKills, arrivedAt, test = nil, {}, nil, 0, os.clock(), nil
+				newVisit()
 			end
 			if mode ~= "single" then
 				local first, soon = pickNext(nil)
@@ -4054,6 +4060,7 @@ do
 				if nxt then
 					target = nxt
 					cache, hits, lastHp, visitKills, arrivedAt = nil, {}, nil, 0, os.clock()
+					newVisit()
 					return
 				end
 				if not soon then
@@ -4092,19 +4099,30 @@ do
 				if look.Magnitude < 0.01 then look = Vector3.new(target.cf.LookVector.X, 0, target.cf.LookVector.Z) end
 				if look.Magnitude < 0.01 then look = Vector3.new(0, 0, -1) end
 				local spot = CFrame.new(hrp.Position + look.Unit * STACK_DIST)
-				local n, sum = 0, Vector3.zero
+				local n, sum, stack, nearest, nd = 0, Vector3.zero, {}, nil, nil
 				for _, b in ipairs(cache) do
 					if b.hum.Parent and b.hum.Health > 0 and (b.root.Position - hrp.Position).Magnitude < PULL_RANGE then
-						pcall(function()
-							b.root.AssemblyLinearVelocity = Vector3.zero
-							b.root.CFrame = spot * CFrame.Angles(0, math.pi, 0)   -- facing you
-						end)
+						if pullOk then
+							pcall(function()
+								b.root.AssemblyLinearVelocity = Vector3.zero
+								b.root.CFrame = spot * CFrame.Angles(0, math.pi, 0)   -- facing you
+							end)
+							sum = sum + b.root.Position
+							stack[#stack + 1] = b.hum
+						else
+							local d = (b.root.Position - hrp.Position).Magnitude   -- not moved: its REAL spot
+							if not nd or d < nd then nearest, nd = b.root.Position, d end
+						end
 						n = n + 1
-						sum = sum + b.root.Position
 					end
 				end
-				pulled = n
-				aimPos = (n > 0) and (sum / n) or nil   -- the middle of the stack: where the punch goes
+				pulled = n   -- (the NPCs being fought right now, pulled or not)
+				lastStack = stack
+				if pullOk then
+					aimPos = (n > 0) and (sum / n) or nil   -- the middle of the stack
+				else
+					aimPos = nearest                        -- the closest NPC where it really is
+				end
 			end)
 
 			task.spawn(function()
@@ -4125,6 +4143,7 @@ do
 						local left = awayUntil - os.clock()
 						if left <= 0 then
 							away, cache, visitKills, arrivedAt = false, nil, 0, os.clock()
+							newVisit()
 							SPTS.huntActive = true   -- back to the target's area (the leash below teleports you)
 							if mode == "Strongest" then switchTo(strongestPick(), "A stronger target is open") end
 						else
@@ -4157,6 +4176,7 @@ do
 							hrp.AssemblyLinearVelocity = Vector3.zero
 							hrp.CFrame = target.cf
 							cache, hits, lastHp, arrivedAt = nil, {}, nil, os.clock()
+							newVisit()
 						end
 						-- look for targets (new ones spawn after kills)
 						if not cache or os.clock() - cacheAt > SCAN_EVERY then cache, cacheAt = findTargets(target), os.clock() end
@@ -4238,9 +4258,26 @@ do
 						if pulled > 0 then
 							if os.clock() - lastR >= R_EVERY then
 								lastR = os.clock()
+								-- did the LAST punch at the pulled stack take health off any of them?
+								if pullOk and lastPunch then
+									local hit = false
+									for h, h0 in pairs(lastPunch) do
+										if not h.Parent or h.Health <= 0 or h.Health < h0 - 1e-6 then hit = true break end
+									end
+									missStreak = hit and 0 or (missStreak + 1)
+									if missStreak >= 2 then
+										pullOk = false
+										SPTS.log("hunt", ("Pulling doesn't work here (2 punches missed) - punching each %s where it really is"):format(target.name))
+									end
+								end
+								lastPunch = nil
+								if pullOk then   -- remember the stack's health, checked at the next punch
+									lastPunch = {}
+									for _, h in ipairs(lastStack) do lastPunch[h] = h.Health end
+								end
 								task.spawn(punchAt, aimPos)
 							end
-							FX.Status.set("hunt", ("Fighting %s - %d pulled, %d killed"):format(target.name, pulled, kills))
+							FX.Status.set("hunt", ("Fighting %s - %d %s, %d killed"):format(target.name, pulled, pullOk and "pulled" or "near (punched where they are)", kills))
 						elseif os.clock() - lastKillAt < 3 and os.clock() - lastKillAt > 0.8 then
 							-- just cleared every one here
 							readyAt[target.name] = lastKillAt + SPTS.respawnWait
