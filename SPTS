@@ -3,7 +3,8 @@
 --//   * Home     : welcome line, PLAYER STATUS card (your 5 SPTS stats), 4 right-hand status cards, Discord card (Ping / FPS / Executor)
 --//   * Main     : Train (Main / Sub Train, BT Chain, Death Grind, Auto Train ...), Quest (Auto Quest, Auto Claim), Teleport
 --//   * Stats    : Buy (Auto Buy Multipliers), Estimate (time to reach a stat goal)
---//   * Hunt     : Kill (Auto Kill), Trade (Auto Open Packs), Collectibles (auto claim)
+--//   * Hunt     : Kill (Auto Kill)
+--//   * Shop     : Exclusive (the Shard shop, with pictures), Trade (Auto Open Packs), Collectibles (pictures + auto claim)
 --//   * Players  : spectate / teleport to a player
 --//   * Logs     : everything the hub did, newest first
 --//   * Settings : Ui page (background, keybind, configs, FPS, Anti Afk, rejoin, server hop) + General page, Reset Script button
@@ -273,6 +274,12 @@ SPTS.chain = 1   -- which chain (the "BT Chain" dropdown); it is only used while
 SPTS.CHAIN_MIN = 25e12
 -- true while a chain is used: Main Train Body Toughness + Sub Train "Chain" + enough BT for the chain's first area
 -- (Death Grind ON: its recommended, OFF: 3x it; never under CHAIN_MIN). Under that, BT is trained normally without the chain.
+-- the name of what you train, for status lines ("Fist Weight" instead of "Fist", "Body Chains" with a chain)
+function SPTS.modeName(mode)
+	if mode == "Fist" and SPTS.fistWeight then return "Fist Weight" end
+	if mode == "Body Toughness" and SPTS.chainActive and SPTS.chainActive(mode) then return "Body Chains (Chain " .. tostring(SPTS.chain) .. ")" end
+	return mode
+end
 -- the highest chain your BT is enough for (Death Grind ON: its first area's number, OFF: 3x it; never under CHAIN_MIN). 0 = none
 function SPTS.bestChain()
 	local bt = sptsStat("BT")
@@ -521,6 +528,16 @@ local function isMove(input)
 end
 
 -- Optional: paste Roblox image asset ids ("rbxassetid://123") to replace glyph icons.
+-- GAME PICTURES used as icons (the game's own images). An entry's icon can be one of these instead of an emoji.
+local GAME_ICONS = {
+	fist = "rbxassetid://2197020684", bt = "rbxassetid://2197021260", ms = "rbxassetid://2197021644",
+	arm = "rbxassetid://2197021850", pp = "rbxassetid://2197021455", skull = "rbxassetid://2122205495",
+	shard = "rbxassetid://73382495894782", chain = "rbxassetid://106991813980563", legWeight = "rbxassetid://2326682047",
+	dumbbell = "rbxassetid://133022228146581", sword = "rbxassetid://2429890961", fistPin = "rbxassetid://131399693550415",
+	money = "rbxassetid://12225708987", alert = "rbxassetid://132615732633353", rank = "rbxassetid://113249214528260",
+	sun = "rbxassetid://106976693699692",
+}
+local function isPicture(g) return type(g) == "string" and (g:find("^rbxassetid://") or g:find("^https?://") or g:find("^rbxthumb://")) ~= nil end
 local ICON_IMAGES = {
 	logo = "", home = "", egg = "", character = "", esp = "", server = "", webhook = "", settings = "",
 	autoSteal = "", autoReturn = "", treadmill = "", upgrade = "", flight = "", antiTrap = "", bolt = "",
@@ -530,16 +547,16 @@ local WINDOW_W, WINDOW_H = 1435, 869
 local DEFAULT_TAB = "Home"
 
 -- how see-through the cards / rows are (0 = solid, 1 = invisible). Raise it to show more of the background.
-local CARD_T = 0.7   -- how see-through the cards / rows are (0 = solid, 1 = invisible): higher shows more of the animated background
+local CARD_T = 0.4   -- (was 0.7: the rows blended into the background) how see-through the cards / rows are (0 = solid, 1 = invisible): higher shows more of the animated background
 
 -- Colors
 local C = {
 	window    = Color3.fromRGB(8, 8, 8),
 	panel     = Color3.fromRGB(11, 11, 11),
 	card      = Color3.fromRGB(14, 14, 14),
-	stroke    = Color3.fromRGB(105, 105, 105),
-	text      = Color3.fromRGB(242, 242, 242),
-	sub       = Color3.fromRGB(205, 205, 205),   -- secondary text (was 150: too dim over the animated background)
+	stroke    = Color3.fromRGB(130, 130, 130),   -- (was 105)
+	text      = Color3.fromRGB(255, 255, 255),   -- (was 242)
+	sub       = Color3.fromRGB(228, 228, 228),   -- (was 205) secondary text   -- secondary text (was 150: too dim over the animated background)
 	accent    = Color3.fromRGB(120, 120, 120),
 	iconBg    = Color3.fromRGB(36, 36, 36),
 	iconFg    = Color3.fromRGB(205, 205, 205),
@@ -593,6 +610,13 @@ end
 
 -- Glyph or image icon centered at (cx, cy)
 local function icon(parent, key, glyph, cx, cy, size, color)
+	if isPicture(glyph) then   -- a game picture: shown in its own colours, a bit bigger than a text glyph
+		return new("ImageLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx, cy),
+			Size = UDim2.fromOffset(size * 1.4, size * 1.4), BackgroundTransparency = 1, Image = glyph,
+			ScaleType = Enum.ScaleType.Fit, ImageColor3 = color or Color3.new(1, 1, 1),
+		}, parent)
+	end
 	local id = ICON_IMAGES[key]
 	if id and id ~= "" then
 		return new("ImageLabel", {
@@ -641,7 +665,7 @@ local function badge(parent, key, glyph, cx, cy, d)
 		Color = ColorSequence.new(Color3.fromRGB(51, 51, 51), Color3.fromRGB(33, 33, 33)),
 		Rotation = 90,
 	}, b)
-	icon(b, key, glyph, d / 2, d / 2, d * 0.46, C.iconFg)
+	icon(b, key, glyph, d / 2, d / 2, d * 0.46, isPicture(glyph) and Color3.new(1, 1, 1) or C.iconFg)
 	return b
 end
 
@@ -746,7 +770,7 @@ new("UIGradient", {
 icon(window, "logo", "", 56, 52, 60) -- only shows if an image id is set
 
 label(window, 'WORST •<font color="rgb(170,170,170)">Super Power Training Sim</font>', 108, 39, 33, C.text, Enum.Font.GothamBold)
-label(window, "Ultimate", 108, 72, 19, C.sub, Enum.Font.Gotham)
+label(window, SPECIAL_IDS[player.UserId] and "Special" or "Ultimate", 108, 72, 19, C.sub, Enum.Font.Gotham)   -- (Special users see "Special")
 
 local minLabel = label(window, "—", 1347, 37, 20, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
 minLabel.Size = UDim2.fromOffset(40, 30)
@@ -1073,12 +1097,13 @@ end
 ------------------------------------------------------------------ Tabs / pages
 local navItems = {
 	{ "Home",       "home",       "⌂", 135 },
-	{ "Main",       "train",      "💪", 199 },
-	{ "Stats",      "stats",      "📊", 262 },
-	{ "Hunt",       "hunt",       "⚔", 325 },
-	{ "Players",    "players",    "👥", 388 },
-	{ "Logs",       "logs",       "📝", 451 },
-	{ "Settings",   "settings",   "⚙", 514 },   -- next tab = previous y + 63
+	{ "Main",       "train",      GAME_ICONS.fist, 199 },
+	{ "Stats",      "stats",      GAME_ICONS.skull, 262 },
+	{ "Hunt",       "hunt",       GAME_ICONS.sword, 325 },
+	{ "Shop",       "shop",       GAME_ICONS.shard, 388 },
+	{ "Players",    "players",    "👥", 451 },
+	{ "Logs",       "logs",       "📝", 514 },
+	{ "Settings",   "settings",   "⚙", 577 },   -- next tab = previous y + 63
 }
 
 local content = new("Frame", {
@@ -1144,8 +1169,8 @@ new("UIGradient", {
 }, sel)
 ashStroke(stroke(sel, Color3.new(1, 1, 1), 2.5, 0.1))
 
-local ACTIVE_ICON, IDLE_ICON = Color3.fromRGB(239, 239, 239), Color3.fromRGB(166, 166, 166)
-local ACTIVE_TEXT, IDLE_TEXT = Color3.new(1, 1, 1), Color3.fromRGB(213, 213, 213)
+local ACTIVE_ICON, IDLE_ICON = Color3.fromRGB(255, 255, 255), Color3.fromRGB(205, 205, 205)   -- (idle was 166)
+local ACTIVE_TEXT, IDLE_TEXT = Color3.new(1, 1, 1), Color3.fromRGB(232, 232, 232)   -- (idle was 213)
 
 local navIcons, navLabels = {}, {}
 for _, item in ipairs(navItems) do
@@ -1443,7 +1468,7 @@ do
 		-- solid and the animation never started. Preload in the background instead of waiting for it.
 		task.spawn(function() pcall(function() game:GetService("ContentProvider"):PreloadAsync(imgs) end) end)
 		FX.holder, FX.panel = holder, panel
-		FX.panelTrans = 0.8   -- main panel (higher = more of the animated background shows through)
+		FX.panelTrans = 0.5   -- (was 0.8) main panel (higher = more of the animated background shows through)
 		panel.BackgroundTransparency = FX.bg and FX.panelTrans or 0 -- lets the animation show through the main panel
 		holder.Visible = FX.bg
 
@@ -2040,8 +2065,8 @@ local TAB_SCRIPTS = {
 -- TRAIN tab: two pages. "Train" (Main Train, Auto Train, advice rows) and "Quest" (Auto Quest).
 do
 	local MODES = SPTS.SPECIAL and SPTS.SPECIAL_MODES or { "Movement Speed", "Jump Power", "Fist", "Body Toughness", "Psychic" }
-	local bestRow = { type = "info", name = "Best Right Now", icon = "🏋", noSave = true, desc = "Reading your stats..." }
-	local nextRow = { type = "info", name = "Next Unlock", icon = "🎯", noSave = true, desc = "" }
+	local bestRow = { type = "info", name = "Best Right Now", icon = GAME_ICONS.bt, noSave = true, desc = "Reading your stats..." }
+	local nextRow = { type = "info", name = "Next Unlock", icon = GAME_ICONS.rank, noSave = true, desc = "" }
 
 	-- SUB TRAIN row: shown for Body Toughness / Fist, slides up (closes) for Psychic / Movement Speed / Jump Power
 	local subOpts = table.clone(SPTS.SUB_OPTIONS)   -- this table is edited in place when Main Train changes (the dropdown follows it)
@@ -2075,7 +2100,7 @@ do
 	end
 	-- TOGGLE "Death Grind": only shown for Main Train = Body Toughness (slides down / up like Sub Train)
 	local grindEntry = {
-		type = "toggle", name = "Death Grind", icon = "💀", default = true,
+		type = "toggle", name = "Death Grind", icon = GAME_ICONS.skull, default = true,
 		desc = "ON: harder BT areas, dies then rests one area lower (Rest Time). OFF: safe areas only (the area's AFK number), heals one area back.",
 		callback = function(v)
 			SPTS.deathGrind = v == true
@@ -2094,7 +2119,7 @@ do
 	-- DROPDOWN "BT Chain": which chain - only slides down when Sub Train = "Chain"
 	local CHAIN_OPTS = { "Chain 1 (25T)", "Chain 2 (60Qa)", "Chain 3 (150Qi)", "Chain 4 (399.9Sx)" }   -- (the BT each chain needs; 2-4 not tested yet)
 	local chainEntry = {
-		type = "dropdown", name = "BT Chain", icon = "⛓", options = CHAIN_OPTS, default = CHAIN_OPTS[1], width = 220,
+		type = "dropdown", name = "BT Chain", icon = GAME_ICONS.chain, options = CHAIN_OPTS, default = CHAIN_OPTS[1], width = 220,
 		desc = "Holds this chain (slot 5) while training BT. Much bigger gains, much harder areas.",
 		callback = function(opt)
 			local n = 1
@@ -2181,7 +2206,7 @@ do
 	local trainEntries = {
 		{
 			-- DROPDOWN "Main Train": where you train (and what the rows below show)
-			type = "dropdown", name = "Main Train", icon = "💪", options = MODES, default = "Movement Speed", width = 240,
+			type = "dropdown", name = "Main Train", icon = GAME_ICONS.arm, options = MODES, default = "Movement Speed", width = 240,
 			desc = "Where you train. Auto Train follows it (Auto Quest can take over).",
 			callback = function(opt)
 				if SPTS.SPECIAL then
@@ -2334,7 +2359,7 @@ do
 						pcall(keepAtSpot, belowAnchor)
 					end
 					SPTS.currentSpot = { mode = mode, name = "the spot where you started" }
-					FX.Status.set("equip", ("Training %s where you are - %s opens at %s"):format(mode, list[1].name, SPTS.fmt(list[1].at)))
+					FX.Status.set("equip", ("Training %s where you are - %s opens at %s"):format(SPTS.modeName(mode), list[1].name, SPTS.fmt(list[1].at)))
 					return
 				end
 				if SPTS.belowMin then SPTS.belowMin, belowAnchor = nil, nil end
@@ -2383,7 +2408,7 @@ do
 						if resting then
 							FX.Status.set("equip", ("Resting at %s after dying - back to %s in %ds"):format(list[want].name, list[tgt].name, math.ceil(restUntil - os.clock())))
 						else
-							FX.Status.set("equip", ("Training BT at %s until you die  ·  HP %d%%%s"):format(list[want].name, math.floor(hp * 100),
+							FX.Status.set("equip", ("Training " .. (SPTS.chainActive(mode) and ("BT (Chain " .. SPTS.chain .. ")") or "BT") .. " at %s until you die  ·  HP %d%%%s"):format(list[want].name, math.floor(hp * 100),
 								tick > 0 and (", " .. math.min(math.floor(hum.Health / tick), 999) .. " ticks left") or ""))
 						end
 					end
@@ -2482,9 +2507,9 @@ do
 					elseif healing then
 						FX.Status.set("equip", ("Healing (HP %d%%) - moving up at %d%%"):format(math.floor(hp * 100), math.floor(HP_BACK * 100 + 0.5)))
 					elseif HP_MODES[mode] and tick > 0 then
-						FX.Status.set("equip", ("Training BT at %s  ·  HP %d%%, %d ticks left"):format(list[want].name, math.floor(hp * 100), math.min(ticksLeft, 999)))
+						FX.Status.set("equip", ("Training " .. (SPTS.chainActive(mode) and ("BT (Chain " .. SPTS.chain .. ")") or "BT") .. " at %s  ·  HP %d%%, %d ticks left"):format(list[want].name, math.floor(hp * 100), math.min(ticksLeft, 999)))
 					else
-						FX.Status.set("equip", "Training " .. mode .. " at " .. list[want].name)
+						FX.Status.set("equip", "Training " .. SPTS.modeName(mode) .. " at " .. list[want].name)
 					end
 				end
 			end
@@ -2916,7 +2941,7 @@ do
 			end
 
 			return {
-				type = "toggle", name = "Auto Train", icon = "🏋",
+				type = "toggle", name = "Auto Train", icon = GAME_ICONS.bt,
 				desc = "Keeps you at the right training spot for your Main Train, with the right tool (and leg weight).",
 				callback = function(v)
 					on = v == true
@@ -3015,7 +3040,7 @@ do
 		end)(),
 		{
 			-- TOGGLE "Steady Camera": the camera stays still while Movement/Jump moves you (see STEADY CAMERA)
-			type = "toggle", name = "Steady Camera", icon = "🎥", default = true,
+			type = "toggle", name = "Steady Camera", icon = GAME_ICONS.sun, default = true,
 			desc = "While Movement/Jump moves you, the camera follows you calmly (no shaking). You can still look around and zoom.",
 			callback = function(v) SPTS.steadyCam = v == true end,
 		},
@@ -3033,7 +3058,7 @@ do
 		end
 		local strategyEntry
 		strategyEntry = {
-			type = "button", name = "Switch Strategy", icon = "🔁", btnText = "Switch", noSave = true,
+			type = "button", name = "Switch Strategy", icon = GAME_ICONS.chain, btnText = "Switch", noSave = true,
 			desc = strategyText(),
 			run = function()
 				SPTS.chainFirst = not SPTS.chainFirst
@@ -3072,7 +3097,11 @@ do
 	end
 
 	local questOn, questType = false, "Main"
-	local questPriority = "None"   -- "Prioritize" dropdown: quests of this panel are always done first (with Quest Type "All")
+	local questPriority = "None"   -- "Prioritize" dropdown: quests of this STAT are always done first (then it switches back to None)
+	-- dropdown text -> the quest's training (q.mode)
+	local PRIO_MODE = { ["Fist Strength"] = "Fist", ["Body Toughness"] = "Body Toughness", ["Psychic Power"] = "Psychic",
+		["Movement Speed"] = "Movement Speed", ["Jump Force"] = "Jump Power" }
+	local prioEntry
 	local stickKey = nil          -- the quest being trained right now (stays until it's done)
 	local startedAT = false       -- true when Auto Quest switched Auto Train on (so it also switches it off)
 
@@ -3211,7 +3240,7 @@ do
 		end
 	end
 
-	local workRow = { type = "info", name = "Working On", icon = "📜", noSave = true, desc = "Auto Quest is off." }
+	local workRow = { type = "info", name = "Working On", icon = GAME_ICONS.alert, noSave = true, desc = "Auto Quest is off." }
 	local listRow = { type = "info", name = "Quest List", icon = "📋", noSave = true, desc = "Reading your quests..." }
 	local function setDesc(row, t) if row._desc and row._desc.Text ~= t then row._desc.Text = t end end
 
@@ -3275,8 +3304,21 @@ do
 			if t then return t end
 			return 1e12 + (q.goal or math.huge) / math.max(q.cur or 0, 1)   -- unknown: after every estimated one
 		end
-		-- PRIORITIZE: quests of that panel come first, however long they take (then the fastest one as usual)
-		local function pri(q) return (questPriority ~= "None" and q.panel == questPriority) and 0 or 1 end
+		-- PRIORITIZE: quests of that stat come first, however long they take (then the fastest one as usual).
+		-- When no unfinished quest of that stat is left, Prioritize goes back to None by itself.
+		local prioMode = PRIO_MODE[questPriority]
+		if prioMode then
+			local left = false
+			for _, q in ipairs(list) do
+				if trainable(q) and q.mode == prioMode then left = true break end
+			end
+			if not left then
+				SPTS.log("quest", ("Every %s quest is done - Prioritize back to None"):format(questPriority))
+				questPriority, prioMode = "None", nil
+				if prioEntry and prioEntry._refresh then prioEntry._refresh("None") end
+			end
+		end
+		local function pri(q) return (prioMode and q.mode == prioMode) and 0 or 1 end
 		local pick, current
 		for _, q in ipairs(list) do
 			if trainable(q) then
@@ -3439,7 +3481,7 @@ do
 	local questEntries = {
 		{
 			-- TOGGLE "Auto Quest": trains your unfinished quests (uses Main Train + Auto Train for you)
-			type = "toggle", name = "Auto Quest", icon = "📜",
+			type = "toggle", name = "Auto Quest", icon = GAME_ICONS.alert,
 			desc = "Trains your quests first (before your own Train choice). Main: talks to Sath when all are done.",
 			callback = function(v)
 				questOn = v == true
@@ -3458,12 +3500,16 @@ do
 			desc = "Which quests to do. All = every panel (Main, Daily, Weekly, Special).",
 			callback = function(opt) questType = opt; stickKey, talkTries, lastTalkAt = nil, 0, 0 end,
 		},
-		{
-			-- DROPDOWN "Prioritize": quests of this panel are finished first, no matter how long they take
-			type = "dropdown", name = "Prioritize", icon = "⭐", options = { "None", "Main", "Daily", "Weekly", "Special" }, default = "None", width = 240,
-			desc = "Quests of this panel are done first, no matter how long they take (use with Quest Type All).",
-			callback = function(opt) questPriority = opt or "None"; stickKey = nil end,
-		},
+		(function()
+			-- DROPDOWN "Prioritize": quests of this stat are finished first, no matter how long they take
+			prioEntry = {
+				type = "dropdown", name = "Prioritize", icon = GAME_ICONS.rank, width = 240, default = "None",
+				options = { "None", "Fist Strength", "Body Toughness", "Psychic Power", "Movement Speed", "Jump Force" },
+				desc = "Quests of this stat are done first, however hard. When they're all done it goes back to None (easiest first).",
+				callback = function(opt) questPriority = opt or "None"; stickKey = nil end,
+			}
+			return prioEntry
+		end)(),
 		{
 			-- TOGGLE "Auto Claim": claims every finished quest right away (Daily; Weekly once its remote is known)
 			type = "toggle", name = "Auto Claim", icon = "🎁", default = true,
@@ -3674,7 +3720,7 @@ do
 	}
 	keepRow = {
 		-- INPUT "Keep Tokens": this many tokens are never spent (5000, 1.5M ... both work)
-		type = "input", name = "Keep Tokens", icon = "🔒", placeholder = "e.g. 5000 or 1.5M", default = "0",
+		type = "input", name = "Keep Tokens", icon = GAME_ICONS.skull, placeholder = "e.g. 5000 or 1.5M", default = "0",
 		desc = "Reading your tokens...",
 		callback = function(text)
 			local n = SPTS.parse(text)
@@ -3969,7 +4015,7 @@ do
 	local buyEntries = {
 		{
 			-- TOGGLE "Auto Buy Multipliers": presses + whenever you have enough tokens
-			type = "toggle", name = "Auto Buy Multipliers", icon = "🛒",
+			type = "toggle", name = "Auto Buy Multipliers", icon = GAME_ICONS.skull,
 			desc = "Buys the stat picked below whenever you have enough tokens.",
 			callback = function(v)
 				on = v == true
@@ -4373,7 +4419,7 @@ do
 	local on, runId, kills = false, 0, 0
 	local entry
 	entry = {
-		type = "toggle", name = "Auto Kill", icon = "👊", noSave = false,
+		type = "toggle", name = "Auto Kill", icon = GAME_ICONS.sword, noSave = false,
 		desc = "Goes to the Target's area, pulls them to you and keeps punching them (fights to the death, no healing). Works on PC and mobile.",
 		isLocked = function()
 			if mode ~= "single" or not target.needs then return false, true end   -- only the Bully has a requirement
@@ -4825,10 +4871,12 @@ do
 	end
 	packRow = {
 		-- DROPDOWN "Pack": which Mystery Merchant pack to open
-		type = "dropdown", name = "Pack", icon = "🎁", options = PACK_NAMES, default = PACK_NAMES[1], width = 330,
+		type = "dropdown", name = "Pack", icon = GAME_ICONS.money, options = PACK_NAMES, default = PACK_NAMES[1], width = 330,
 		desc = "Which Mystery Merchant pack to open.",
 		callback = function(opt)
 			pickPack = PACK_BY[opt] or pickPack
+			SPTS.packPicked = pickPack.id   -- (the Pack Contents pictures below follow it)
+			if SPTS.onPackPicked then pcall(SPTS.onPackPicked, pickPack.id) end
 			fillAmounts()   -- the Open prices follow the pack
 			if amountRow and amountRow._refresh then amountRow._refresh(amountLabel(pickAmount)) end
 		end,
@@ -4841,7 +4889,7 @@ do
 	}
 	packToggle = {
 		-- TOGGLE "Auto Open Packs": opens the picked pack whenever you have enough shards
-		type = "toggle", name = "Auto Open Packs", icon = "🛍",
+		type = "toggle", name = "Auto Open Packs", icon = GAME_ICONS.money,
 		desc = "Opens the picked pack whenever you have enough shards (works from anywhere).",
 		callback = function(v)
 			packOn = v == true
@@ -4945,7 +4993,7 @@ do
 
 	local targetRow = {
 		-- DROPDOWN "Target": one NPC, Multiple (your priority list) or ALL (every NPC, weakest first)
-		type = "dropdown", name = "Target", icon = "🎯", options = TARGET_OPTIONS, default = "Bully", width = 220,
+		type = "dropdown", name = "Target", icon = GAME_ICONS.fistPin, options = TARGET_OPTIONS, default = "Bully", width = 220,
 		desc = "Strongest (only the strongest you can beat), one NPC, Multiple (your list below) or ALL (weakest first).",
 		callback = function(opt)
 			if opt == "Multiple" or opt == "ALL" or opt == "Strongest" then
@@ -4972,7 +5020,7 @@ do
 		callback = function(v) SPTS.respawnWait = math.max(tonumber(v) or RESPAWN, 15) end,
 	}
 	local killInfo = { type = "info", name = "Kill Details", icon = "📊", noSave = true, desc = "No kills yet this session." }
-	local allInfo = { type = "info", name = "What You Can Fight", icon = "🧪", noSave = true, desc = "" }
+	local allInfo = { type = "info", name = "What You Can Fight", icon = GAME_ICONS.sword, noSave = true, desc = "" }
 	task.spawn(function()
 		while alive do
 			pcall(function()
@@ -5067,7 +5115,7 @@ do
 		desc = "Closes the Mystery Merchant and the roll result the game opens after each Auto Open (results still go to Logs).",
 		callback = function(v) hideScreens = v == true end,
 	}
-	local tradeInfo = { type = "info", name = "Trade Details", icon = "💎", noSave = true, desc = "" }
+	local tradeInfo = { type = "info", name = "Trade Details", icon = GAME_ICONS.shard, noSave = true, desc = "" }
 	task.spawn(function()
 		while alive do
 			if tradeInfo._desc then
@@ -5147,6 +5195,19 @@ do
 	local SET_ID = { Bully = 1, Gangster = 2, Crusher = 3, Scarface = 4, ["The Bolt"] = 5, Primal = 6, Rogue = 7, Slayer = 8, Champion = 9, Overlord = 10 }
 	local collClaimOn = true
 	local collTried = {}
+	-- the game's own unlock data: { ItemIndex = { Head6 = true ... }, SetItemLog = { ["6"] = true ... } } (nil if it can't be read)
+	function SPTS.unlocks()
+		local d
+		pcall(function()
+			local g = getrenv and getrenv()._G
+			d = g and g.ClientPlrData
+		end)
+		if not d then pcall(function() d = _G.ClientPlrData end) end
+		local ul = type(d) == "table" and d.UnlocksLog
+		if type(ul) == "table" then return ul end
+		return SPTS.lastUnlocks   -- (from the game's last claim answer)
+	end
+	local SET_SLOTS = { "Head", "Body", "Shoulder", "Hand", "Leg" }   -- Hunt Index set n = Head<n>, Body<n>, Shoulder<n>, Hand<n>, Leg<n>
 	local nameToId = nil
 	local function itemIds()
 		if nameToId then return nameToId end
@@ -5192,7 +5253,27 @@ do
 				end
 			end
 		end
-		-- Hunt Index sets
+		-- Hunt Index sets: from the game's data when it can be read (5/5 items + not claimed yet), else from the screen
+		local ul = SPTS.unlocks()
+		if ul and type(ul.ItemIndex) == "table" then
+			local done = type(ul.SetItemLog) == "table" and ul.SetItemLog or {}
+			for name, setId in pairs(SET_ID) do
+				if not (done[tostring(setId)] or done[setId]) then
+					local complete = true
+					for _, slot in ipairs(SET_SLOTS) do
+						if ul.ItemIndex[slot .. setId] ~= true then complete = false break end
+					end
+					if complete and os.clock() - (collTried["set" .. setId] or -999) > 30 then
+						local firstTry = collTried["set" .. setId] == nil
+						collTried["set" .. setId] = os.clock()
+						pcall(function() remote:FireServer({ "Claim_SetItem_Reward", setId }) end)
+						if firstTry then SPTS.log("quest", "Claimed Hunt Index set reward: " .. name) end
+						task.wait(0.4)
+					end
+				end
+			end
+			return
+		end
 		local idx = sg:FindFirstChild("IndexFrame", true)
 		local isf = idx and (idx:FindFirstChild("Container_SF") or idx)
 		if isf then
@@ -5240,8 +5321,704 @@ do
 	end
 	TAB_SCRIPTS.Hunt = { pages = {
 		{ name = "Kill", entries = { targetRow, prioRows[1], prioRows[2], prioRows[3], prioRows[4], prioRows[5], entry, respawnRow, killInfo, allInfo } },
-		{ name = "Trade", entries = { packRow, amountRow, packToggle, hideRow, tradeInfo } },
-		{ name = "Collectibles", entries = { collClaimRow, collRows[1], collRows[2], collRows[3], indexRow } },
+	} }
+	-- Trade + Collectibles live in the Shop tab now (built below)
+	SPTS._shopTrade = { packRow, amountRow, packToggle, hideRow, tradeInfo }
+	SPTS._shopColl = { collClaimRow }   -- (the old text rows are replaced by the picture cards in the Shop tab)
+end
+-- SHOP tab: Exclusive (the game's gem shop, paid with Shards), Trade (Auto Open Packs) and Collectibles (moved here from Hunt).
+--   Shop items : ReplicatedStorage.Modules.ItemConfig.Items with ShopExclusive = true (price = ShardPrice), order from ItemShopConfig
+--   Open shop  : RemoteEvent:FireServer({ "ShopRequest", "Full" })  -> answer "Shop_Handler", { Owned = { id = true }, Shards = n }
+--   Buy        : RemoteEvent:FireServer({ "ShopRequest", "BuyShard", { ItemID = "<item id>" } })
+--   Collection / Hunt Index pictures come from the same ItemConfig; what you own from the game's UnlocksLog (SPTS.unlocks).
+do
+	local RS = game:GetService("ReplicatedStorage")
+	local RARITY = {
+		Common = Color3.fromRGB(151, 151, 151), Uncommon = Color3.fromRGB(0, 255, 0), Rare = Color3.fromRGB(25, 144, 255),
+		Epic = Color3.fromRGB(196, 2, 255), Legendary = Color3.fromRGB(254, 132, 36), Mythic = Color3.fromRGB(254, 44, 102),
+		Cosmic = Color3.fromRGB(195, 140, 255), Secret = Color3.fromRGB(150, 150, 150), Eternal = Color3.fromRGB(255, 30, 240),
+		Divine = Color3.fromRGB(251, 255, 0), Titan = Color3.fromRGB(255, 64, 64),
+	}
+	local STAT_SHORT = { MaxHealth = "HP", BodyToughness = "BT", FistStrength = "FS", PsychicPower = "PP",
+		JumpForce = "JF", MovementSpeed = "MS", Damage = "DMG" }
+	local GREEN, RED, GREY = Color3.fromRGB(73, 211, 31), Color3.fromRGB(255, 90, 90), Color3.fromRGB(150, 150, 150)
+	local PILL, PILL_ON, CARD_BG = Color3.fromRGB(28, 28, 28), Color3.fromRGB(53, 53, 53), Color3.fromRGB(20, 20, 24)
+	local TYPE_LABEL = { Wing = "Wing", Armor = "Armor", Aura = "Presence" }
+	local LABEL_TYPE = { Wing = "Wing", Armor = "Armor", Presence = "Aura" }
+
+	local itemCfg, shopCfg
+	local function cfgs()
+		if not itemCfg then pcall(function() itemCfg = require(RS:FindFirstChild("ItemConfig", true)) end) end
+		if not shopCfg then pcall(function() shopCfg = require(RS:FindFirstChild("ItemShopConfig", true)) end) end
+		return itemCfg, shopCfg
+	end
+	local function items() local ic = cfgs() return (type(ic) == "table" and type(ic.Items) == "table") and ic.Items or {} end
+	-- { MaxHealth = 30 } -> "+30% HP"   (the game shows its stats as %)
+	local function statText(t)
+		local keys, parts = {}, {}
+		for k in pairs(t or {}) do keys[#keys + 1] = k end
+		table.sort(keys)
+		for _, k in ipairs(keys) do parts[#parts + 1] = ("+%s%% %s"):format(tostring(t[k]), STAT_SHORT[k] or k) end
+		return table.concat(parts, "  ")
+	end
+	local function statTotal(t) local n = 0 for _, v in pairs(t or {}) do n = n + (tonumber(v) or 0) end return n end
+
+	-- text box helper (x, y = top-left)
+	local function txt(parent, text, x, y, w, h, size, color, font, alignX)
+		return new("TextLabel", {
+			Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1,
+			Text = text, TextColor3 = color or C.text, TextSize = size, Font = font or Enum.Font.Gotham, RichText = false,
+			TextWrapped = true, TextXAlignment = alignX or Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
+		}, parent)
+	end
+	local squish   -- (buttons squish when pressed - see ANIMATIONS below)
+	-- a game picture followed by text (x, y = top-left of the box; align = where the pair sits in the box). Returns the text label.
+	local function picText(parent, pic, text, x, y, w, h, size, color, font, align)
+		local box = new("Frame", { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1 }, parent)
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = align or Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center }, box)
+		new("ImageLabel", { LayoutOrder = 1, Size = UDim2.fromOffset(size + 6, size + 6), BackgroundTransparency = 1, Image = pic,
+			ScaleType = Enum.ScaleType.Fit }, box)
+		return new("TextLabel", { LayoutOrder = 2, Size = UDim2.fromOffset(0, h), AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundTransparency = 1, Text = text, TextColor3 = color or C.text, TextSize = size, Font = font or Enum.Font.Gotham, RichText = false }, box)
+	end
+	-- a row of filter buttons; onPick(name) when one is clicked
+	local function pills(parent, names, x, y, default, onPick)
+		local btns, cur = {}, default
+		local function look(pick)
+			for n, v in pairs(btns) do
+				local on = n == pick
+				v.b.BackgroundColor3 = on and PILL_ON or PILL
+				v.b.TextColor3 = on and Color3.new(1, 1, 1) or C.sub
+				v.s.Color = on and Color3.fromRGB(205, 205, 205) or C.stroke
+			end
+		end
+		for i, n in ipairs(names) do
+			local b = new("TextButton", {
+				Position = UDim2.fromOffset(x + (i - 1) * 118, y), Size = UDim2.fromOffset(110, 34), BackgroundColor3 = PILL,
+				AutoButtonColor = false, Text = n, TextColor3 = C.sub, TextSize = 15, Font = Enum.Font.GothamMedium,
+			}, parent)
+			corner(b, UDim.new(0, 12))
+			btns[n] = { b = b, s = stroke(b, C.stroke, 1) }
+			squish(b)
+			b.MouseButton1Click:Connect(function()
+				local from = table.find(names, cur) or 1
+				if n == cur then return end
+				cur = n
+				look(n)
+				onPick(n, (i > from) and 1 or -1)   -- (1 = the new one is to the right: slides in from the right)
+			end)
+		end
+		look(default)
+	end
+	-- a grid for cards; returns the frame
+	local function grid(parent, y, cw, ch, gap)
+		local g = new("Frame", { Position = UDim2.fromOffset(16, y), Size = UDim2.fromOffset(1034, 10), BackgroundTransparency = 1 }, parent)
+		new("UIGridLayout", { CellSize = UDim2.fromOffset(cw, ch), CellPadding = UDim2.fromOffset(gap, gap),
+			SortOrder = Enum.SortOrder.LayoutOrder }, g)
+		return g
+	end
+	local function clearGrid(g)
+		for _, c in ipairs(g:GetChildren()) do if not c:IsA("UIGridLayout") then c:Destroy() end end
+	end
+	-- the row grows to fit its cards
+	local function fit(row, top, count, perRow, ch, gap)
+		local rows = math.max(math.ceil(count / perRow), 1)
+		row.Size = UDim2.fromOffset(1066, top + rows * (ch + gap) + 12)
+	end
+	local function cardFrame(g, order, rarity)
+		local f = new("Frame", { LayoutOrder = order, BackgroundColor3 = CARD_BG, BackgroundTransparency = 0.15, BorderSizePixel = 0 }, g)
+		corner(f, UDim.new(0, 14))
+		stroke(f, RARITY[rarity] or C.stroke, 2)
+		return f
+	end
+
+	-------------------------------------------------- ANIMATIONS (cards feel alive)
+	--   * cards pop in one after another when a page / filter is shown
+	--   * mouse over a card: it grows a little, its border gets thicker and the picture floats up
+	--   * Legendary and better: a light shine runs around the border all the time
+	--   * buttons squish when pressed, the Shards number counts up / down
+	local function tw(o, props, t, style, dir)
+		TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props):Play()
+	end
+	local SHINE = { Legendary = true, Mythic = true, Cosmic = true, Secret = true, Eternal = true, Divine = true, Titan = true }
+	local shines = {}   -- UIGradient -> true (turned slowly by one loop)
+	task.spawn(function()
+		local rot = 0
+		while alive do
+			rot = (rot + 3) % 360
+			for gr in pairs(shines) do
+				if gr.Parent then gr.Rotation = rot else shines[gr] = nil end
+			end
+			task.wait(1 / 30)
+		end
+	end)
+	local function lively(f, img, order, rarity, noPop)
+		local sc = new("UIScale", { Scale = noPop and 1 or 0.6 }, f)
+		if not noPop then
+			task.delay(math.min(order * 0.03, 0.6), function()
+				if sc.Parent then tw(sc, { Scale = 1 }, 0.4, Enum.EasingStyle.Back) end
+			end)
+		end
+		local st = f:FindFirstChildOfClass("UIStroke")
+		if st and SHINE[rarity] then
+			local base = RARITY[rarity] or Color3.new(1, 1, 1)
+			local gr = new("UIGradient", { Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, base), ColorSequenceKeypoint.new(0.45, base),
+				ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+				ColorSequenceKeypoint.new(0.55, base), ColorSequenceKeypoint.new(1, base) }) }, st)
+			shines[gr] = true
+		end
+		local imgPos = img and img.Position
+		f.MouseEnter:Connect(function()
+			tw(sc, { Scale = 1.05 }, 0.15)
+			if st then tw(st, { Thickness = 3.5 }, 0.15) end
+			if img then tw(img, { Position = imgPos - UDim2.fromOffset(0, 6) }, 0.25, Enum.EasingStyle.Sine) end
+		end)
+		f.MouseLeave:Connect(function()
+			tw(sc, { Scale = 1 }, 0.2)
+			if st then tw(st, { Thickness = 2 }, 0.2) end
+			if img then tw(img, { Position = imgPos }, 0.3, Enum.EasingStyle.Sine) end
+		end)
+	end
+	-- SLIDE (switching All / Wing / Armor / Presence): the cards slide out to one side, the new ones slide in from the other
+	local function slideSwap(row, g, dir, rebuild)
+		row.ClipsDescendants = true
+		local y = g.Position.Y.Offset
+		g:SetAttribute("slide", (g:GetAttribute("slide") or 0) + 1)
+		local my = g:GetAttribute("slide")
+		TweenService:Create(g, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ Position = UDim2.fromOffset(16 - dir * 1100, y) }):Play()
+		task.delay(0.18, function()
+			if g:GetAttribute("slide") ~= my or not g.Parent then return end
+			rebuild()
+			g.Position = UDim2.fromOffset(16 + dir * 1100, y)
+			TweenService:Create(g, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+				{ Position = UDim2.fromOffset(16, y) }):Play()
+		end)
+	end
+	squish = function(btn)
+		local sc = new("UIScale", {}, btn)
+		btn.MouseButton1Down:Connect(function() tw(sc, { Scale = 0.9 }, 0.08) end)
+		btn.MouseButton1Up:Connect(function() tw(sc, { Scale = 1 }, 0.25, Enum.EasingStyle.Back) end)
+		btn.MouseLeave:Connect(function() tw(sc, { Scale = 1 }, 0.2) end)
+	end
+
+	-------------------------------------------------- shop state (live from the game)
+	local shards, owned = nil, {}
+	local onChange = {}
+	local function changed() for _, f in ipairs(onChange) do pcall(f) end end
+	local function remote() return RS:FindFirstChild("RemoteEvent") end
+	local function askShop() local r = remote() if r then pcall(function() r:FireServer({ "ShopRequest", "Full" }) end) end end
+	task.spawn(function()
+		local rem = RS:WaitForChild("RemoteEvent", 30)
+		if not rem then return end
+		connect(rem.OnClientEvent, function(d)
+			if type(d) ~= "table" then return end
+			if d[1] == "Shop_Handler" and type(d[2]) == "table" then
+				if type(d[2].Owned) == "table" then owned = d[2].Owned end
+				if tonumber(d[2].Shards) then shards = tonumber(d[2].Shards) end
+				if type(d[3]) == "string" and d[3] ~= "" then SPTS.log("buy", d[3]) end   -- ("You bought Undead Lanterns! ...")
+				changed()
+			elseif d[1] == "Inv_Handler" and d[2] == "ItemUpdated" and type(d[3]) == "table" and d[3].itemID == "Shard" then
+				shards = tonumber(d[3].amount) or shards
+				changed()
+			elseif (d[1] == "SetCompletion_Claimed_Handler" or d[1] == "Collection_Claimed_Handler") and type(d[2]) == "table"
+				and type(d[2].UnlocksLog) == "table" then
+				SPTS.lastUnlocks = d[2].UnlocksLog
+				changed()
+			end
+		end)
+		task.wait(2)
+		askShop()   -- (what you own + your Shards)
+	end)
+
+	-------------------------------------------------- EXCLUSIVE page: the shop
+	local function shopList()
+		local _, sc = cfgs()
+		local rank = { Wing = 1, Armor = 2, Aura = 3 }
+		if type(sc) == "table" and type(sc.TypeOrder) == "table" then
+			for i, t in ipairs(sc.TypeOrder) do rank[t] = i end
+		end
+		local out = {}
+		for id, it in pairs(items()) do
+			if type(it) == "table" and it.ShopExclusive and tonumber(it.ShardPrice) then out[#out + 1] = { id = id, it = it } end
+		end
+		table.sort(out, function(a, b)
+			local ra, rb = rank[a.it.Type] or 9, rank[b.it.Type] or 9
+			if ra ~= rb then return ra < rb end
+			if (a.it.ShopOrder or 0) ~= (b.it.ShopOrder or 0) then return (a.it.ShopOrder or 0) < (b.it.ShopOrder or 0) end
+			return tostring(a.id) < tostring(b.id)
+		end)
+		return out
+	end
+	-------------------------------------------------- AUTO BUY (Exclusive page)
+	-- Click a shop card -> it pops up big with [Auto buy when enough] and [Priority]. Items with Auto buy ON are bought in
+	-- priority order (#1 first): the hub saves up for #1 before buying #2, and never goes under Keep Shards.
+	-- Saved in WORST - SPTS/shop_autobuy.json:  { [itemID] = { on = true / false, prio = n } }
+	local autoBuy = {}
+	pcall(function()
+		local raw = Store.read("shop_autobuy.json")
+		local d = raw and HttpService:JSONDecode(raw)
+		if type(d) == "table" then autoBuy = d end
+	end)
+	local function saveAB() pcall(Store.write, "shop_autobuy.json", HttpService:JSONEncode(autoBuy)) end
+	local keepShards = 0
+	local abChanged = {}   -- functions to call when an Auto buy / priority changes (card badges)
+	local function abRefresh() for _, f in ipairs(abChanged) do pcall(f) end end
+	-- every item gets a priority number the first time it is opened (the next free one)
+	local function abOf(id)
+		local a = autoBuy[id]
+		if not a then
+			local top = 0
+			for _, v in pairs(autoBuy) do top = math.max(top, tonumber(v.prio) or 0) end
+			a = { on = false, prio = top + 1 }
+			autoBuy[id] = a
+		end
+		return a
+	end
+	-- sets a priority; the item that had that number takes the old number (they swap)
+	local function setPrio(id, n)
+		local a = abOf(id)
+		local count = 0
+		for _ in pairs(autoBuy) do count = count + 1 end
+		n = math.clamp(n, 1, math.max(count, 1))
+		if n == a.prio then return end
+		for oid, v in pairs(autoBuy) do
+			if oid ~= id and v.prio == n then v.prio = a.prio end
+		end
+		a.prio = n
+		saveAB()
+		abRefresh()
+	end
+	task.spawn(function()
+		while alive do
+			task.wait(3)
+			pcall(function()
+				if not shards then return end
+				local byId = {}
+				for _, e in ipairs(shopList()) do byId[e.id] = e end
+				local want = {}
+				for id, a in pairs(autoBuy) do
+					if a.on and byId[id] and not owned[id] then want[#want + 1] = { id = id, prio = tonumber(a.prio) or 999, e = byId[id] } end
+				end
+				if #want == 0 then return end
+				table.sort(want, function(x, y) return x.prio < y.prio end)
+				local top = want[1]   -- (only #1: the hub saves up for it before anything below)
+				local price = tonumber(top.e.it.ShardPrice) or math.huge
+				if shards - price < keepShards then return end
+				local r = remote()
+				if not r then return end
+				pcall(function() r:FireServer({ "ShopRequest", "BuyShard", { ItemID = top.id } }) end)
+				SPTS.log("buy", ("Auto Buy: %s for %s Shards (priority #%d)"):format(tostring(top.e.it.DisplayName or top.e.it.Name or top.id),
+					SPTS.fmt(price), top.prio))
+				task.wait(1.5)
+				askShop()
+				task.wait(3)
+			end)
+		end
+	end)
+	local keepEntry = {
+		-- INPUT "Keep Shards": Auto Buy never spends below this
+		type = "input", name = "Keep Shards", icon = GAME_ICONS.shard, placeholder = "e.g. 50K or 1.5M", default = "0",
+		desc = "Auto Buy never spends your Shards below this. Click a shop item to turn on its Auto buy.",
+		callback = function(text)
+			local n = SPTS.parse(text)
+			if n then keepShards = math.max(n, 0) end
+		end,
+	}
+
+	-- the big pop-up for one shop item
+	local function toggleSwitch(parent, x, y, on, onChange)
+		local track = new("TextButton", { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(64, 32), AutoButtonColor = false,
+			Text = "", BackgroundColor3 = on and Color3.fromRGB(40, 150, 90) or Color3.fromRGB(60, 60, 60) }, parent)
+		corner(track, UDim.new(1, 0))
+		local knob = new("Frame", { Position = UDim2.fromOffset(on and 35 or 3, 3), Size = UDim2.fromOffset(26, 26),
+			BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, track)
+		corner(knob, UDim.new(1, 0))
+		track.MouseButton1Click:Connect(function()
+			on = not on
+			tw(track, { BackgroundColor3 = on and Color3.fromRGB(40, 150, 90) or Color3.fromRGB(60, 60, 60) }, 0.15)
+			tw(knob, { Position = UDim2.fromOffset(on and 35 or 3, 3) }, 0.2, Enum.EasingStyle.Back)
+			onChange(on)
+		end)
+	end
+	local openPopup
+	openPopup = function(e, wear)
+		local page = pages["Shop"]
+		if not page or page:FindFirstChild("WORST_ItemPopup") then return end
+		local it, id = e.it, e.id
+		local a = abOf(id)
+		saveAB()
+		local dim = new("TextButton", { Name = "WORST_ItemPopup", Position = UDim2.fromOffset(295, 77), Size = UDim2.fromOffset(1122, 774),
+			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 40 }, page)
+		corner(dim, UDim.new(0, 22))
+		tw(dim, { BackgroundTransparency = 0.45 }, 0.25)
+		local panel = new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(700, 430),
+			BackgroundColor3 = CARD_BG, Text = "", AutoButtonColor = false, ZIndex = 41 }, dim)
+		corner(panel, UDim.new(0, 22))
+		local st = stroke(panel, RARITY[it.Rarity] or C.stroke, 3)
+		if SHINE[it.Rarity] then
+			local base = RARITY[it.Rarity]
+			local gr = new("UIGradient", { Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, base), ColorSequenceKeypoint.new(0.45, base), ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+				ColorSequenceKeypoint.new(0.55, base), ColorSequenceKeypoint.new(1, base) }) }, st)
+			shines[gr] = true
+		end
+		local sc = new("UIScale", { Scale = 0.3 }, panel)
+		tw(sc, { Scale = 1 }, 0.35, Enum.EasingStyle.Back)
+		local function close()
+			tw(sc, { Scale = 0.3 }, 0.18, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+			tw(dim, { BackgroundTransparency = 1 }, 0.2)
+			task.delay(0.2, function() dim:Destroy() end)
+		end
+		dim.MouseButton1Click:Connect(close)   -- (clicking outside closes it; clicks on the panel stay on the panel)
+		-- left: big picture (floats slowly)
+		local pic = new("ImageLabel", { Position = UDim2.fromOffset(30, 70), Size = UDim2.fromOffset(240, 240), BackgroundTransparency = 1,
+			Image = tostring(it.Image or ""), ScaleType = Enum.ScaleType.Fit, ZIndex = 42 }, panel)
+		task.spawn(function()
+			local up = true
+			while pic.Parent do
+				tw(pic, { Position = UDim2.fromOffset(30, up and 60 or 72) }, 1.6, Enum.EasingStyle.Sine)
+				up = not up
+				task.wait(1.6)
+			end
+		end)
+		-- right: details
+		local X, W = 300, 370
+		local name = it.DisplayName or it.Name or tostring(id)
+		txt(panel, name, X, 30, W, 34, 26, Color3.new(1, 1, 1), Enum.Font.GothamBold, Enum.TextXAlignment.Left).ZIndex = 42
+		txt(panel, tostring(it.Rarity or "?") .. " · " .. (TYPE_LABEL[it.Type] or tostring(it.Type)) .. (it.Category and it.Category ~= it.Type and (" · " .. it.Category) or ""),
+			X, 66, W, 20, 15, RARITY[it.Rarity] or C.sub, Enum.Font.GothamMedium, Enum.TextXAlignment.Left).ZIndex = 42
+		txt(panel, statText(it.Stat), X, 92, W, 28, 20, GREEN, Enum.Font.GothamBold, Enum.TextXAlignment.Left).ZIndex = 42
+		txt(panel, "Collection: " .. statText(it.CollectionBonus), X, 122, W, 18, 13, C.sub, nil, Enum.TextXAlignment.Left).ZIndex = 42
+		txt(panel, tostring(wear or ""), X, 142, W, 18, 13, GREY, nil, Enum.TextXAlignment.Left).ZIndex = 42
+		picText(panel, GAME_ICONS.shard, SPTS.fmt(tonumber(it.ShardPrice) or 0) .. " Shards" .. (owned[id] and "   ·   Owned ✓" or ""),
+			X, 166, W, 26, 18, Color3.new(1, 1, 1), Enum.Font.GothamBold, Enum.HorizontalAlignment.Left)
+		-- Auto buy when enough
+		txt(panel, "Auto buy when enough", X, 224, 260, 32, 17, Color3.new(1, 1, 1), Enum.Font.GothamMedium, Enum.TextXAlignment.Left).ZIndex = 42
+		toggleSwitch(panel, X + 300, 224, a.on == true, function(on) a.on = on saveAB() abRefresh() end)
+		-- Priority  [-]  #n  [+]
+		txt(panel, "Priority", X, 280, 160, 32, 17, Color3.new(1, 1, 1), Enum.Font.GothamMedium, Enum.TextXAlignment.Left).ZIndex = 42
+		local num = txt(panel, "#" .. tostring(a.prio), X + 236, 280, 60, 32, 20, Color3.fromRGB(255, 210, 90), Enum.Font.GothamBold)
+		num.ZIndex = 42
+		local function stepBtn(text, bx, d)
+			local b = new("TextButton", { Position = UDim2.fromOffset(bx, 280), Size = UDim2.fromOffset(40, 32), BackgroundColor3 = PILL,
+				Text = text, TextColor3 = Color3.new(1, 1, 1), TextSize = 20, Font = Enum.Font.GothamBold, ZIndex = 42 }, panel)
+			corner(b, UDim.new(0, 10))
+			stroke(b, C.stroke, 1)
+			squish(b)
+			b.MouseButton1Click:Connect(function()
+				setPrio(id, a.prio + d)
+				num.Text = "#" .. tostring(a.prio)
+			end)
+		end
+		stepBtn("-", X + 190, -1)
+		stepBtn("+", X + 300, 1)
+		txt(panel, "#1 is bought first. Picking a number another item has swaps the two.", X, 318, W, 34, 12, GREY, nil, Enum.TextXAlignment.Left).ZIndex = 42
+		-- close
+		local x = new("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 16), Size = UDim2.fromOffset(36, 36),
+			BackgroundColor3 = Color3.fromRGB(200, 60, 60), Text = "X", TextColor3 = Color3.new(1, 1, 1), TextSize = 18,
+			Font = Enum.Font.GothamBold, ZIndex = 43 }, panel)
+		corner(x, UDim.new(0, 10))
+		squish(x)
+		x.MouseButton1Click:Connect(close)
+		txt(panel, "Click outside to close", 0, 392, 700, 24, 12, GREY).ZIndex = 42
+	end
+
+	local shopEntry = {
+		type = "gallery", name = "Exclusive Shop", noSave = true, height = 420,
+		build = function(row)
+			local _, sc = cfgs()
+			local wear = (type(sc) == "table" and type(sc.WearRequirement) == "table") and sc.WearRequirement or {}
+			local shardLbl = picText(row, GAME_ICONS.shard, "Shards: reading...", 22, 14, 420, 34, 22, Color3.fromRGB(120, 200, 255), Enum.Font.GothamBold, Enum.HorizontalAlignment.Left)
+			local CW, CH, GAP, TOP = 196, 296, 13, 64
+			local g = grid(row, TOP, CW, CH, GAP)
+			local cards, filter = {}, "All"
+			-- the Shards number counts to its new value
+			local shownShards = Instance.new("NumberValue")
+			shownShards.Changed:Connect(function(v) if shards then shardLbl.Text = "Shards: " .. SPTS.fmt(math.floor(v + 0.5)) end end)
+			local function refreshCards()
+				if not shards then
+					shardLbl.Text = "Shards: reading..."
+				elseif shownShards.Value == 0 then
+					shownShards.Value = shards
+				elseif math.floor(shownShards.Value + 0.5) ~= shards then
+					tw(shownShards, { Value = shards }, 0.8)
+				end
+				for _, c in ipairs(cards) do
+					local have, price = owned[c.id] == true, c.price
+					local poor = shards and shards < price
+					c.price_.TextColor3 = poor and RED or Color3.new(1, 1, 1)
+					c.btn.Text = have and "Owned ✓" or (poor and ("Need " .. SPTS.fmt(price - shards) .. " more") or "Buy")
+					c.btn.BackgroundColor3 = have and Color3.fromRGB(40, 40, 40) or (poor and Color3.fromRGB(60, 30, 30) or Color3.fromRGB(40, 150, 90))
+					c.btn.AutoButtonColor = not have and not poor
+					local a = autoBuy[c.id]
+					c.ab.Text = (a and a.on and not have) and ("⚡ AUTO #" .. tostring(a.prio)) or ""
+				end
+			end
+			local function render(noPop)
+				clearGrid(g)
+				cards = {}
+				local list = shopList()
+				local n = 0
+				for _, e in ipairs(list) do
+					local it = e.it
+					if filter == "All" or LABEL_TYPE[filter] == it.Type then
+						n = n + 1
+						local f = cardFrame(g, n, it.Rarity)
+						-- click the card (not the Buy button) -> the big pop-up with Auto buy + Priority
+						local click = new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 1 }, f)
+						click.MouseButton1Click:Connect(function() openPopup(e, wear[it.Type]) end)
+						local abBadge = txt(f, "", 10, 8, 90, 18, 12, Color3.fromRGB(255, 210, 90), Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+						local pic = new("ImageLabel", { Position = UDim2.fromOffset((CW - 110) / 2, 8), Size = UDim2.fromOffset(110, 110),
+							BackgroundTransparency = 1, Image = tostring(it.Image or ""), ScaleType = Enum.ScaleType.Fit }, f)
+						lively(f, pic, n, it.Rarity, noPop)
+						local name = it.DisplayName or it.Name or tostring(e.id)
+						txt(f, name, 6, 120, CW - 12, 22, 15, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+						txt(f, tostring(it.Rarity or "?") .. " · " .. (TYPE_LABEL[it.Type] or tostring(it.Type)) .. (it.Category and it.Category ~= it.Type and (" · " .. it.Category) or ""),
+							6, 142, CW - 12, 18, 12, RARITY[it.Rarity] or C.sub, Enum.Font.GothamMedium)
+						txt(f, statText(it.Stat), 6, 160, CW - 12, 34, 14, GREEN, Enum.Font.GothamBold)
+						txt(f, "Collection: " .. statText(it.CollectionBonus), 6, 194, CW - 12, 18, 11, C.sub)
+						txt(f, tostring(wear[it.Type] or ""), 6, 212, CW - 12, 16, 11, GREY)
+						local price = tonumber(it.ShardPrice) or 0
+						local priceL = picText(f, GAME_ICONS.shard, SPTS.fmt(price), 6, 228, CW - 12, 22, 16, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+						local btn = new("TextButton", { Position = UDim2.fromOffset(12, 254), Size = UDim2.fromOffset(CW - 24, 32),
+							BackgroundColor3 = Color3.fromRGB(40, 150, 90), Text = "Buy", TextColor3 = Color3.new(1, 1, 1),
+							TextSize = 15, Font = Enum.Font.GothamBold, AutoButtonColor = true, ZIndex = 2 }, f)
+						corner(btn, UDim.new(0, 10))
+						squish(btn)
+						local id = e.id
+						btn.MouseButton1Click:Connect(function()
+							if owned[id] then return end
+							if shards and shards < price then return end
+							Config.confirm(("Buy %s?"):format(name),
+								("Costs %s Shards (you have %s)."):format(SPTS.fmt(price), shards and SPTS.fmt(shards) or "?"),
+								function()
+									local r = remote()
+									if r then pcall(function() r:FireServer({ "ShopRequest", "BuyShard", { ItemID = id } }) end) end
+									task.delay(1.5, askShop)
+								end)
+						end)
+						cards[#cards + 1] = { id = id, price = price, price_ = priceL, btn = btn, ab = abBadge }
+					end
+				end
+				if n == 0 then
+					local empty = new("Frame", { LayoutOrder = 1, BackgroundTransparency = 1 }, g)
+					txt(empty, (#list == 0) and "Can't read the shop yet." or ("No " .. filter .. " items in the shop right now."), 0, 0, CW, CH, 15, C.sub)
+				end
+				fit(row, TOP, math.max(n, 1), 5, CH, GAP)
+				refreshCards()
+			end
+			pills(row, { "All", "Wing", "Armor", "Presence" }, 1066 - 22 - 4 * 118 + 8, 14, "All", function(n, dir)
+				filter = n
+				slideSwap(row, g, dir, function() render(true) end)
+			end)
+			onChange[#onChange + 1] = refreshCards
+			abChanged[#abChanged + 1] = refreshCards
+			render()
+			askShop()
+		end,
+	}
+
+	-------------------------------------------------- COLLECTIBLES: Hunt Index sets + Collection, with pictures
+	local SLOTS = { "Head", "Body", "Shoulder", "Hand", "Leg" }
+	local SET_NAMES = { "Bully", "Gangster", "Crusher", "Scarface", "The Bolt", "Primal", "Rogue", "Slayer", "Champion", "Overlord" }
+	local indexEntry = {
+		type = "gallery", name = "Hunt Index Sets", noSave = true, height = 300,
+		build = function(row)
+			local head = picText(row, GAME_ICONS.sword, "Hunt Index", 22, 14, 700, 34, 20, Color3.new(1, 1, 1), Enum.Font.GothamBold, Enum.HorizontalAlignment.Left)
+			local CW, CH, GAP, TOP = 510, 150, 14, 60
+			local g = grid(row, TOP, CW, CH, GAP)
+			local cards = {}
+			for n, setName in ipairs(SET_NAMES) do
+				local f = cardFrame(g, n, nil)
+				lively(f, nil, n, nil)
+				local title = txt(f, setName, 14, 8, 300, 26, 18, Color3.new(1, 1, 1), Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+				local status = txt(f, "", 230, 8, 266, 26, 15, C.sub, Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+				local pics = {}
+				for i, slot in ipairs(SLOTS) do
+					local it = items()[slot .. n]
+					local box = new("Frame", { Position = UDim2.fromOffset(14 + (i - 1) * 98, 42), Size = UDim2.fromOffset(90, 96),
+						BackgroundColor3 = Color3.fromRGB(32, 32, 38), BorderSizePixel = 0 }, f)
+					corner(box, UDim.new(0, 10))
+					local img = new("ImageLabel", { Position = UDim2.fromOffset(13, 4), Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1,
+						Image = it and tostring(it.Image or "") or "", ScaleType = Enum.ScaleType.Fit }, box)
+					txt(box, it and (it.DisplayName or it.Name) or slot, 2, 68, 86, 26, 11, C.sub)
+					pics[i] = { img = img, box = box, id = slot .. n }
+				end
+				cards[n] = { title = title, status = status, pics = pics, frame = f }
+			end
+			fit(row, TOP, #SET_NAMES, 2, CH, GAP)
+			local function refresh()
+				local ul = SPTS.unlocks and SPTS.unlocks()
+				local idx = ul and ul.ItemIndex
+				local done = ul and ul.SetItemLog or {}
+				if type(idx) ~= "table" then
+					head.Text = "Hunt Index  -  can't read it yet (open the game's MENU once)"
+					return
+				end
+				local claimedN = 0
+				for n, c in ipairs(cards) do
+					local have = 0
+					for _, p in ipairs(c.pics) do
+						local got = idx[p.id] == true
+						if got then have = have + 1 end
+						p.img.ImageTransparency = got and 0 or 0.75
+						p.box.BackgroundColor3 = got and Color3.fromRGB(40, 70, 45) or Color3.fromRGB(32, 32, 38)
+					end
+					local claimed = done[tostring(n)] or done[n]
+					if claimed then claimedN = claimedN + 1 end
+					c.status.Text = claimed and ("%d/5  ·  Claimed ✓"):format(have) or (have >= 5 and "5/5  ·  Ready to claim" or ("%d/5"):format(have))
+					c.status.TextColor3 = claimed and GREEN or (have >= 5 and Color3.fromRGB(255, 200, 60) or C.sub)
+				end
+				head.Text = ("Hunt Index  -  %d / %d sets claimed"):format(claimedN, #cards)
+			end
+			onChange[#onChange + 1] = refresh
+			refresh()
+			task.spawn(function() while alive and row.Parent do task.wait(5) pcall(refresh) end end)
+		end,
+	}
+	local collEntry = {
+		type = "gallery", name = "Collection Items", noSave = true, height = 300,
+		build = function(row)
+			local head = txt(row, "🗂  Collection", 22, 14, 520, 34, 20, Color3.new(1, 1, 1), Enum.Font.GothamBold, Enum.TextXAlignment.Left)
+			local CW, CH, GAP, TOP = 120, 176, 10, 60
+			local g = grid(row, TOP, CW, CH, GAP)
+			local filter, cards = "Wing", {}
+			local function refresh()
+				local ul = SPTS.unlocks and SPTS.unlocks()
+				local idx = ul and ul.ItemIndex
+				local have = 0
+				for _, c in ipairs(cards) do
+					local got = type(idx) == "table" and idx[c.id] == true
+					if got then have = have + 1 end
+					c.img.ImageTransparency = got and 0 or 0.75
+					c.tag.Text = (type(idx) ~= "table") and "?" or (got and "Owned ✓" or "Not owned")
+					c.tag.TextColor3 = got and GREEN or GREY
+				end
+				head.Text = (type(idx) == "table") and ("🗂  Collection - %s: %d / %d owned"):format(filter, have, #cards)
+					or "🗂  Collection - can't read what you own yet (open the game's MENU once)"
+			end
+			local function render(noPop)
+				clearGrid(g)
+				cards = {}
+				local list = {}
+				for id, it in pairs(items()) do
+					if type(it) == "table" and it.Type == LABEL_TYPE[filter] and not it.NotCollectable then list[#list + 1] = { id = id, it = it } end
+				end
+				table.sort(list, function(a, b)
+					local ta, tb = statTotal(a.it.Stat), statTotal(b.it.Stat)
+					if ta ~= tb then return ta > tb end
+					return tostring(a.it.Name) < tostring(b.it.Name)
+				end)
+				for i, e in ipairs(list) do
+					local it = e.it
+					local f = cardFrame(g, i, it.Rarity)
+					local img = new("ImageLabel", { Position = UDim2.fromOffset((CW - 76) / 2, 6), Size = UDim2.fromOffset(76, 76),
+						BackgroundTransparency = 1, Image = tostring(it.Image or ""), ScaleType = Enum.ScaleType.Fit }, f)
+					lively(f, img, i, it.Rarity, noPop)
+					txt(f, it.DisplayName or it.Name or tostring(e.id), 4, 84, CW - 8, 30, 12, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+					txt(f, tostring(it.Rarity or "?"), 4, 114, CW - 8, 14, 11, RARITY[it.Rarity] or C.sub, Enum.Font.GothamMedium)
+					txt(f, statText(it.Stat), 4, 128, CW - 8, 26, 11, GREEN, Enum.Font.GothamBold)
+					local tag = txt(f, "", 4, 154, CW - 8, 16, 11, GREY, Enum.Font.GothamMedium)
+					cards[i] = { id = e.id, img = img, tag = tag }
+				end
+				fit(row, TOP, #list, 8, CH, GAP)
+				refresh()
+			end
+			pills(row, { "Wing", "Armor", "Presence" }, 1066 - 22 - 3 * 118 + 8, 14, "Wing", function(n, dir)
+				filter = n
+				slideSwap(row, g, dir, function() render(true) end)
+			end)
+			onChange[#onChange + 1] = refresh
+			render()
+			task.spawn(function() while alive and row.Parent do task.wait(5) pcall(refresh) end end)
+		end,
+	}
+
+	-------------------------------------------------- TRADE: what the picked pack can give (pictures + chances)
+	-- From the game's ClientDataStorage_Module.Lootbox_INFO[pack] = { { itemName = "Wing9_1", chance = 6100 }, ... }
+	-- (chance out of the pack's total = %). Picking a pack slides this card down; another pack: old pictures pop out, new pop in.
+	local storage
+	local function lootOf(packId)
+		if not storage then pcall(function() storage = require(RS:FindFirstChild("ClientDataStorage_Module", true)) end) end
+		local info = type(storage) == "table" and storage.Lootbox_INFO
+		return type(info) == "table" and (info[tonumber(packId)] or info[tostring(packId)]) or nil
+	end
+	local packEntry = {
+		type = "gallery", name = "Pack Contents", noSave = true, height = 0,
+		build = function(row)
+			row.Visible, row.ClipsDescendants = false, true
+			local head = picText(row, GAME_ICONS.money, "", 22, 10, 1020, 30, 18, Color3.new(1, 1, 1), Enum.Font.GothamBold, Enum.HorizontalAlignment.Left)
+			local CW, CH, GAP, TOP = 160, 206, 12, 48
+			local g = grid(row, TOP, CW, CH, GAP)
+			local shown, busy = nil, 0
+			local function show(packId)
+				if packId == shown then return end
+				shown = packId
+				busy = busy + 1
+				local my = busy
+				local loot = lootOf(packId)
+				local list = {}
+				local total = 0
+				for _, e in pairs(loot or {}) do
+					if type(e) == "table" and e.itemName then list[#list + 1] = e total = total + (tonumber(e.chance) or 0) end
+				end
+				table.sort(list, function(a, b) return (tonumber(a.chance) or 0) > (tonumber(b.chance) or 0) end)
+				local function fill()
+					if my ~= busy then return end
+					clearGrid(g)
+					local name = "Pack " .. tostring(packId)
+					head.Text = (#list == 0) and (name .. " - can't read what it gives") or (name .. " - what it can give")
+					for i, e in ipairs(list) do
+						local it = items()[e.itemName] or {}
+						local f = cardFrame(g, i, it.Rarity)
+						local img = new("ImageLabel", { Position = UDim2.fromOffset((CW - 80) / 2, 6), Size = UDim2.fromOffset(80, 80),
+							BackgroundTransparency = 1, Image = tostring(it.Image or ""), ScaleType = Enum.ScaleType.Fit }, f)
+						lively(f, img, i, it.Rarity)
+						txt(f, it.DisplayName or it.Name or e.itemName, 4, 88, CW - 8, 30, 13, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+						txt(f, tostring(it.Rarity or "?"), 4, 118, CW - 8, 14, 11, RARITY[it.Rarity] or C.sub, Enum.Font.GothamMedium)
+						txt(f, statText(it.Stat), 4, 132, CW - 8, 28, 12, GREEN, Enum.Font.GothamBold)
+						local pct = total > 0 and (tonumber(e.chance) or 0) / total * 100 or 0
+						txt(f, (pct >= 10 and "%.0f%%" or (pct >= 1 and "%.1f%%" or "%.2f%%")):format(pct), 4, 160, CW - 8, 22, 18,
+							Color3.fromRGB(255, 210, 90), Enum.Font.GothamBold)
+						txt(f, pct > 0 and ("1 in " .. math.max(math.floor(100 / pct + 0.5), 1)) or "", 4, 182, CW - 8, 16, 11, C.sub)
+					end
+					local perRow = 6
+					local h = TOP + math.max(math.ceil(#list / perRow), 1) * (CH + GAP) + 8
+					if not row.Visible then   -- first pick: slides down
+						row.Size = UDim2.fromOffset(1066, 0)
+						row.Visible = true
+					end
+					tw(row, { Size = UDim2.fromOffset(1066, h) }, 0.4, Enum.EasingStyle.Quint)
+				end
+				-- the old pictures pop out first
+				local old = {}
+				for _, c in ipairs(g:GetChildren()) do
+					local sc = c:FindFirstChildOfClass("UIScale")
+					if sc then old[#old + 1] = sc end
+				end
+				if #old > 0 then
+					for _, sc in ipairs(old) do tw(sc, { Scale = 0 }, 0.15, Enum.EasingStyle.Back, Enum.EasingDirection.In) end
+					task.delay(0.16, fill)
+				else
+					fill()
+				end
+			end
+			SPTS.onPackPicked = show
+			if SPTS.packPicked then task.defer(show, SPTS.packPicked) end
+		end,
+	}
+
+	local trade, coll = table.clone(SPTS._shopTrade or {}), table.clone(SPTS._shopColl or {})
+	table.insert(trade, math.min(2, #trade + 1), packEntry)   -- (right under the Pack dropdown)
+	coll[#coll + 1] = indexEntry
+	coll[#coll + 1] = collEntry
+	TAB_SCRIPTS.Shop = { pages = {
+		{ name = "Exclusive", entries = { keepEntry, shopEntry } },
+		{ name = "Trade", entries = trade },
+		{ name = "Collectibles", entries = coll },
 	} }
 end
 -- PLAYERS tab: pick anyone in the server, spectate them, see their stats, teleport to them.
@@ -6764,6 +7541,18 @@ local builders = {
 	input = buildInput, keybind = buildKeybind,
 	info = function() end,   -- text-only row (Miscellaneous tab): icon + title + description, no control
 	configsave = buildConfigSave, configlist = buildConfigList,
+	-- a big custom card (Shop / Collectibles pictures): entry.build(row) draws everything, the row grows by itself
+	gallery = function(row, entry)
+		for _, c in ipairs(row:GetChildren()) do
+			if not (c:IsA("UICorner") or c:IsA("UIStroke")) then c:Destroy() end
+		end
+		entry._desc = nil
+		row.Size = UDim2.fromOffset(1066, entry.height or 300)
+		if entry.build then
+			local ok, err = pcall(entry.build, row)
+			if not ok then warn("[WORST Hub] " .. tostring(entry.name) .. ": " .. tostring(err)) end
+		end
+	end,
 }
 
 -- Builds a tab page from its entries (rows or sub-pages).
@@ -6777,7 +7566,7 @@ local function buildScriptPage(tabName, entries)
 				LayoutOrder = i, Size = UDim2.fromOffset(1066, 84), BackgroundColor3 = C.card, BackgroundTransparency = CARD_T, BorderSizePixel = 0,
 			}, list)
 			corner(row, UDim.new(0, 20))
-			stroke(row, C.stroke, 1)
+			stroke(row, C.stroke, 1.5)
 
 			badge(row, nil, entry.icon or "▶", 48, 42, 48)
 			label(row, entry.name or "Unnamed", 92, 30, 19, C.text, Enum.Font.GothamMedium)
@@ -6804,11 +7593,20 @@ local function buildScriptPage(tabName, entries)
 		local list = new("ScrollingFrame", {
 			Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h),
 			BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
-			ScrollBarImageColor3 = C.stroke, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollBarImageColor3 = C.stroke, CanvasSize = UDim2.new(),
 			ScrollingDirection = Enum.ScrollingDirection.Y, Visible = visible,
 		}, page)
-		new("UIListLayout", { Padding = UDim.new(0, 14), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+		local layout = new("UIListLayout", { Padding = UDim.new(0, 14), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 		new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, list)
+		-- the scroll length is set by hand from the rows' real height (the automatic one didn't grow with the big
+		-- picture rows of Shop / Collectibles). AbsoluteContentSize is in screen pixels, so the window's scale is taken out.
+		local function fitCanvas()
+			local scale = (list.AbsoluteSize.Y > 0) and (list.AbsoluteSize.Y / h) or 1
+			list.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y / scale + 16)
+		end
+		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fitCanvas)
+		list:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitCanvas)
+		task.defer(fitCanvas)
 		return list
 	end
 
@@ -7099,7 +7897,16 @@ function Config.apply(data)
 	end
 	-- Applies one group (toggles, sliders ...) of a saved configuration.
 	local function apply(group, kind)
-		for id, v in pairs(data[group] or {}) do
+		-- "Main Train" first: the Sub Train list depends on it (loaded before it, a saved Sub Train could be skipped)
+		local ids = {}
+		for id in pairs(data[group] or {}) do ids[#ids + 1] = id end
+		local function first(id) return (tostring(id):match("[^/]+$") == "Main Train") and 0 or 1 end
+		table.sort(ids, function(a, b)
+			if first(a) ~= first(b) then return first(a) < first(b) end
+			return tostring(a) < tostring(b)
+		end)
+		for _, id in ipairs(ids) do
+			local v = data[group][id]
 			local c = find(id)
 			if c and c.type == kind then safe(c.set, v) end
 		end
