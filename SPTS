@@ -177,7 +177,7 @@ SPTS.SPOTS = {
 		{ name = "100K FS area", at = 100e3, cf = CFrame.new(-2277.75439453125, 1943.3721923828125, 1055.758056640625, -0.8072282671928406, 7.91422039014833e-08, -0.590239405632019, 6.769670335415867e-08, 1, 4.150097510091655e-08, 0.590239405632019, -6.456501111529178e-09, -0.8072282671928406) },
 		{ name = "1B FS area",   at = 1e9,    cf = CFrame.new(1175.86376953125, 4789.2919921875, -2292.242919921875, 0.6040416955947876, -8.034231768760947e-08, -0.7969527244567871, -3.657450342586799e-09, 1, -1.0358402846577519e-07, 0.7969527244567871, 6.548388853389042e-08, 0.6040416955947876) },
 		{ name = "100B FS area", at = 100e9,  cf = CFrame.new(1380.1976318359375, 9274.3681640625, 1647.2611083984375, 0.9998252391815186, -1.478908884244845e-09, 0.01869574375450611, 3.917909052741919e-10, 1, 5.815154935362443e-08, -0.01869574375450611, -5.81340593441837e-08, 0.9998252391815186) },
-		{ name = "10T FS area",  at = 10e12,  cf = CFrame.new(-367.2045593261719, 15735.205078125, -10.804912567138672, 0.9696624875068665, -1.0967900720970647e-07, 0.24444755911827087, 9.132809708489731e-08, 1, 8.640534332471361e-08, -0.24444755911827087, -6.145909736687827e-08, 0.9696624875068665) },
+		{ name = "10T FS area",  at = 10e12,  cf = CFrame.new(-332.7669372558594, 15709.26953125, -38.104576110839844, -0.8209667205810547, 5.377710010634473e-08, 0.5709760785102844, 4.082184901221808e-08, 1, -3.54896165788432e-08, -0.5709760785102844, -5.827497151500438e-09, -0.8209667205810547) },
 	},
 	Psychic = {
 		{ name = "1M Psychic area",   at = 1e6,    cf = CFrame.new(-2531.962158203125, 5486.89306640625, -535.586181640625, 0.23920510709285736, 0.011279427446424961, 0.9709035158157349, 2.292190222352719e-11, 0.9999325275421143, -0.011616670526564121, -0.9709690809249878, 0.0027787669096142054, 0.23918896913528442) },
@@ -2490,7 +2490,7 @@ do
 			-- (you barely leave your spot) and press Space now and then to jump.
 			local WIGGLE_HOLD, JUMP_EVERY = 0.07, 0.6   -- seconds a W / S tap is held, seconds between jumps
 			-- jumping only helps in a few areas: everywhere else it only taps W / S (Movement Speed), no Space
-			local JUMP_OK = { ["1M BT area"] = true, ["10M BT area"] = true, ["1B BT area"] = true }   -- the ONLY areas where it jumps (everywhere else: W / S only)
+			local JUMP_OK = { ["1M BT area"] = true, ["10M BT area"] = true, ["1B BT area"] = true, ["10T FS area"] = true }   -- the ONLY areas where it jumps (everywhere else: W / S only)
 			local STEER = 1      -- studs: further than this in front of / behind the spot -> only the key that walks you back is tapped
 			local LEASH = 4      -- studs: further than this from the spot -> put back on the spot right away
 			local MOVE_VK = { W = 0x57, S = 0x53, Space = 0x20 }
@@ -3662,29 +3662,29 @@ end
 do
 	-- every target: name in the dropdown, the NPC name(s) it kills, where to stand, and a requirement (only the Bully has one)
 	local NEED_BT, NEED_FS = 100e6, 50e6
-	local TARGETS = {
+	local TARGETS = {   -- (in tier order: this is also the order of the Target dropdown)
 		{ name = "Bully", names = { "bully" }, needs = true,
 			cf = CFrame.new(494.4283752441406, 268.9897155761719, 705.9609985351562, 0.09498125314712524, 2.9253289568487162e-08, -0.9954790472984314, 4.549020715671759e-08, 1, 3.372648293975544e-08, 0.9954790472984314, -4.848793011547059e-08, 0.09498125314712524) },
 		{ name = "Gangster", names = { "gangster" }, needBT = 16e9, needFS = 10e9,   -- (tested: no deaths from here)
 			cf = CFrame.new(-378.16912841796875, 341.820556640625, -122.53710174560547, 0.9396765232086182, -3.701465089989142e-08, -0.34206444025039673, 4.3121994863781765e-09, 1, -9.636364950438292e-08, 0.34206444025039673, 8.907560555826421e-08, 0.9396765232086182) },
 		{ name = "Crusher", names = { "crusher" },
 			cf = CFrame.new(-345.5233154296875, 247.85638427734375, -704.4441528320312, -0.887032687664032, -8.821901786859598e-08, -0.46170663833618164, -9.640521625442489e-08, 1, -5.857477614057416e-09, 0.46170663833618164, 3.9315153799179825e-08, -0.887032687664032) },
+		{ name = "Scarface", names = { "scarface" },
+			cf = CFrame.new(-2277.4072265625, 245.50003051757812, 574.8131713867188, -0.9763060212135315, 6.704880206598318e-08, -0.21639451384544373, 5.089383492418165e-08, 1, 8.022774977689551e-08, 0.21639451384544373, 6.731368529244719e-08, -0.9763060212135315) },
+		{ name = "The Bolt", names = { "the bolt" },
+			cf = CFrame.new(-2293.8974609375, 245.9999542236328, 1398.7105712890625, -0.9935784935951233, -3.411557969457135e-08, -0.11314500868320465, -3.370533718793922e-08, 1, -5.538722813724917e-09, 0.11314500868320465, -1.6895648213832715e-09, -0.9935784935951233) },
+		{ name = "Primal", names = { "primal" },
+			cf = CFrame.new(846.3482666015625, 2677.086669921875, -2847.644775390625, 0.7071399092674255, 1.207236532962952e-08, 0.7070736885070801, 1.0890452983858268e-09, 1, -1.8162849002578696e-08, -0.7070736885070801, 1.3613711047355537e-08, 0.7071399092674255) },
 		{ name = "Rogue", names = { "rogue" },
 			cf = CFrame.new(1097.7193603515625, 247.5540313720703, -2365.404052734375, -0.4383314549922943, -4.048903079478805e-08, 0.8988134264945984, -3.7570899280581216e-08, 1, 2.6724706003733445e-08, -0.8988134264945984, -2.205494809004449e-08, -0.4383314549922943) },
 		{ name = "Slayer", names = { "slayer" },
 			cf = CFrame.new(960.0897827148438, 247.5523681640625, -2581.104736328125, -0.6360414028167725, 2.1900390834161954e-08, 0.7716549634933472, -2.0140950240943312e-08, 1, -4.498237160532881e-08, -0.7716549634933472, -4.415251453337987e-08, -0.6360414028167725) },
 		{ name = "Rogue + Slayer", names = { "rogue", "slayer" },   -- same island: stands between them and kills both
 			cf = CFrame.new(911.8757934570312, 247.55393981933594, -2395.6328125, 0.5542680621147156, 1.026644902424323e-08, -0.8323382139205933, -8.727758071813696e-09, 1, 6.522506090789193e-09, 0.8323382139205933, 3.6492295851786594e-09, 0.5542680621147156) },
-		{ name = "Scarface", names = { "scarface" },
-			cf = CFrame.new(-2277.4072265625, 245.50003051757812, 574.8131713867188, -0.9763060212135315, 6.704880206598318e-08, -0.21639451384544373, 5.089383492418165e-08, 1, 8.022774977689551e-08, 0.21639451384544373, 6.731368529244719e-08, -0.9763060212135315) },
-		{ name = "The Bolt", names = { "the bolt" },
-			cf = CFrame.new(-2293.8974609375, 245.9999542236328, 1398.7105712890625, -0.9935784935951233, -3.411557969457135e-08, -0.11314500868320465, -3.370533718793922e-08, 1, -5.538722813724917e-09, 0.11314500868320465, -1.6895648213832715e-09, -0.9935784935951233) },
 		{ name = "Champion", names = { "champion" },
 			cf = CFrame.new(-2195.031005859375, 244.46116638183594, -1861.9632568359375, -0.008677531033754349, 2.54501308916133e-08, 0.999962329864502, -6.392262719145947e-09, 1, -2.5506560419330526e-08, -0.999962329864502, -6.6133556408942695e-09, -0.008677531033754349) },
 		{ name = "Overlord", names = { "overlord" },
 			cf = CFrame.new(-2050.45947265625, 244.5620880126953, -1876.20654296875, 0.04356983304023743, 9.469917472415545e-08, -0.9990503787994385, 2.749612981745031e-08, 1, 9.598833372592708e-08, 0.9990503787994385, -3.1652213294819376e-08, 0.04356983304023743) },
-		{ name = "Primal", names = { "primal" },
-			cf = CFrame.new(846.3482666015625, 2677.086669921875, -2847.644775390625, 0.7071399092674255, 1.207236532962952e-08, 0.7070736885070801, 1.0890452983858268e-09, 1, -1.8162849002578696e-08, -0.7070736885070801, 1.3613711047355537e-08, 0.7071399092674255) },
 	}
 	local TARGET_NAMES, TARGET_BY = {}, {}
 	for i, t in ipairs(TARGETS) do TARGET_NAMES[i] = t.name; TARGET_BY[t.name] = t end
@@ -3835,21 +3835,22 @@ do
 	end
 	SPTS.canHuntBully = canHunt
 
-	-- HIERARCHY: weakest -> strongest, from each NPC's "Tier" on the game's own boards. When a board can't be read yet,
-	-- the fixed ALL_ORDER list is used instead.
-	local function hierarchy()
-		local b = readBoards()
-		local list = {}
-		for i, n in ipairs(ALL_ORDER) do
-			local tier = b[n] and b[n].tier
-			if not tier then return table.clone(ALL_ORDER) end   -- (a board is missing: the fixed order)
-			list[#list + 1] = { name = n, tier = tier, i = i }
+	-- HIERARCHY: weakest -> strongest (the game's tiers): Bully 1, Gangster 2, Crusher 3, Scarface 4, The Bolt 5, Primal 6,
+	-- then Rogue, Slayer, Champion, Overlord. It is simply the ALL_ORDER list.
+	local function hierarchy() return table.clone(ALL_ORDER) end
+
+	-- NO PULL MEMORY: NPCs that pulling didn't work on (2 punches at the pulled stack did no damage). Saved in
+	-- WORST - SPTS/hunt_nopull.json, so they are always punched where they really are, never pulled again.
+	-- (Delete that file to let the hub try pulling them again.)
+	local noPull = {}
+	pcall(function()
+		local raw = Store.read("hunt_nopull.json")
+		if raw then
+			local d = HttpService:JSONDecode(raw)
+			if type(d) == "table" then noPull = d end
 		end
-		table.sort(list, function(x, y) if x.tier ~= y.tier then return x.tier < y.tier end return x.i < y.i end)
-		local names = {}
-		for _, it in ipairs(list) do names[#names + 1] = it.name end
-		return names
-	end
+	end)
+	local function saveNoPull() pcall(Store.write, "hunt_nopull.json", HttpService:JSONEncode(noPull)) end
 
 	-- TOO TOUGH (Strongest only): an NPC you can't damage fast enough. Saved in WORST - SPTS/hunt_tough.json:
 	-- name -> { fs = your Fist when it failed, needFS = the Fist that should pass the test }
@@ -4036,7 +4037,10 @@ do
 			-- others). So every visit starts by pulling; if 2 punches in a row at a pulled stack take NO health off any of them,
 			-- pulling doesn't work here -> for the rest of this visit the NPCs are punched where they really are (closest first).
 			local pullOk, missStreak, lastStack, lastPunch = true, 0, {}, nil
-			local function newVisit() pullOk, missStreak, lastPunch = true, 0, nil end
+			local pullChecked = false   -- true once a punch at the pulled stack did damage (the pull is known to work)
+			local function newVisit() pullOk, missStreak, lastPunch, pullChecked = true, 0, nil, false end
+			-- pull this target? (not when this visit found it doesn't work, and never when it is remembered as "no pull")
+			local function pulling() return pullOk and not noPull[target.name] end
 			local away, awayUntil, lastKillAt = false, 0, 0   -- away = training while the targets respawn
 			local healing, hits, lastHp = false, {}, nil       -- (leftover, not used for leaving anymore)
 			local deathsInRow, deadNow = 0, false
@@ -4105,7 +4109,7 @@ do
 				local n, sum, stack, nearest, nd = 0, Vector3.zero, {}, nil, nil
 				for _, b in ipairs(cache) do
 					if b.hum.Parent and b.hum.Health > 0 and (b.root.Position - hrp.Position).Magnitude < PULL_RANGE then
-						if pullOk then
+						if pulling() then
 							pcall(function()
 								b.root.AssemblyLinearVelocity = Vector3.zero
 								b.root.CFrame = spot * CFrame.Angles(0, math.pi, 0)   -- facing you
@@ -4121,7 +4125,7 @@ do
 				end
 				pulled = n   -- (the NPCs being fought right now, pulled or not)
 				lastStack = stack
-				if pullOk then
+				if pulling() then
 					aimPos = (n > 0) and (sum / n) or nil   -- the middle of the stack
 				else
 					aimPos = nearest                        -- the closest NPC where it really is
@@ -4209,7 +4213,8 @@ do
 						-- DAMAGE TEST (Strongest only, once per target per session): after 3 s the NPC must have lost 30 % of its HP
 						-- (down to 70 %), after 5 s 50 %. If not -> "Too Tough": saved with the Fist that should pass (damage grows
 						-- with Fist: 2x Fist = 2x damage), and Strongest goes to the next one until your Fist gets there.
-						if mode == "Strongest" and not tested[target.name] then
+						-- (it only starts once the punches are known to land: the pull worked, or the NPCs are punched where they are)
+						if mode == "Strongest" and not tested[target.name] and (pullChecked or not pulling()) then
 							if not test and pulled > 0 then
 								test = { name = target.name, t0 = os.clock(), start = {}, passed3 = false }
 								for _, b in ipairs(cache or {}) do
@@ -4262,25 +4267,28 @@ do
 							if os.clock() - lastR >= R_EVERY then
 								lastR = os.clock()
 								-- did the LAST punch at the pulled stack take health off any of them?
-								if pullOk and lastPunch then
+								if pulling() and lastPunch then
 									local hit = false
 									for h, h0 in pairs(lastPunch) do
 										if not h.Parent or h.Health <= 0 or h.Health < h0 - 1e-6 then hit = true break end
 									end
 									missStreak = hit and 0 or (missStreak + 1)
+									if hit then pullChecked = true end
 									if missStreak >= 2 then
 										pullOk = false
-										SPTS.log("hunt", ("Pulling doesn't work here (2 punches missed) - punching each %s where it really is"):format(target.name))
+										noPull[target.name] = true   -- remembered: this NPC is never pulled again
+										saveNoPull()
+										SPTS.log("hunt", ("Pulling %s doesn't work (2 punches missed) - from now on it is punched where it really is (saved)"):format(target.name))
 									end
 								end
 								lastPunch = nil
-								if pullOk then   -- remember the stack's health, checked at the next punch
+								if pulling() then   -- remember the stack's health, checked at the next punch
 									lastPunch = {}
 									for _, h in ipairs(lastStack) do lastPunch[h] = h.Health end
 								end
 								task.spawn(punchAt, aimPos)
 							end
-							FX.Status.set("hunt", ("Fighting %s - %d %s, %d killed"):format(target.name, pulled, pullOk and "pulled" or "near (punched where they are)", kills))
+							FX.Status.set("hunt", ("Fighting %s - %d %s, %d killed"):format(target.name, pulled, pulling() and "pulled" or "near (punched where they are)", kills))
 						elseif os.clock() - lastKillAt < 3 and os.clock() - lastKillAt > 0.8 then
 							-- just cleared every one here
 							readyAt[target.name] = lastKillAt + SPTS.respawnWait
