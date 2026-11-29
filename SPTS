@@ -4180,6 +4180,19 @@ do
 	local HUNT_MIN_HP = 0.4  -- under 40 % HP it doesn't go (back) to a target: Auto Train (Death Grind too) keeps going meanwhile
 	local PULL_RANGE = 300   -- studs: targets this close to you are pulled
 	local R_EVERY    = 1.05  -- seconds between two punches (the game's Sphere Punch cooldown is 1 s)
+	-- x2 SKILL SPEED gamepass (5145588): the game's cooldown is halved (0.5 s) -> punches every 0.55 s
+	local X2_PASS, R_EVERY_X2 = 5145588, 0.55
+	SPTS.x2Skill = false
+	task.spawn(function()
+		local ok, owns = pcall(function()
+			return game:GetService("MarketplaceService"):UserOwnsGamePassAsync(player.UserId, X2_PASS)
+		end)
+		if ok and owns then
+			SPTS.x2Skill = true
+			SPTS.log("hunt", ("x2 Skill Speed gamepass found - Sphere Punch every %.2f s"):format(R_EVERY_X2))
+		end
+	end)
+	local function rEvery() return SPTS.x2Skill and R_EVERY_X2 or R_EVERY end
 	local SCAN_EVERY = 1.5   -- seconds between map scans for Bullies (scanning is slow)
 	local STACK_DIST = 6     -- studs in front of you where every target is stacked
 	local RESPAWN    = 15    -- default of the "Respawn Wait" slider: seconds you train after clearing a target, then come back
@@ -4230,18 +4243,9 @@ do
 	-- then Rogue, Slayer, Champion, Overlord. It is simply the ALL_ORDER list.
 	local function hierarchy() return table.clone(ALL_ORDER) end
 
-	-- NO PULL MEMORY: NPCs that pulling didn't work on (2 punches at the pulled stack did no damage). Saved in
-	-- WORST - SPTS/hunt_nopull.json, so they are always punched where they really are, never pulled again.
-	-- (Delete that file to let the hub try pulling them again.)
-	local noPull = {}
-	pcall(function()
-		local raw = Store.read("hunt_nopull.json")
-		if raw then
-			local d = HttpService:JSONDecode(raw)
-			if type(d) == "table" then noPull = d end
-		end
-	end)
-	local function saveNoPull() pcall(Store.write, "hunt_nopull.json", HttpService:JSONEncode(noPull)) end
+	-- PULL ENEMIES (toggle on the Kill page, OFF by default): ON = the NPCs are pulled to you and held there,
+	-- OFF = they are punched where they really are (closest first). You decide - nothing switches it by itself.
+	SPTS.pullEnemies = false
 
 	-- TOO TOUGH (Strongest only): an NPC you can't damage fast enough. Saved in WORST - SPTS/hunt_tough.json:
 	-- name -> { fs = your Fist when it failed, needFS = the Fist that should pass the test }
@@ -4420,7 +4424,7 @@ do
 	local entry
 	entry = {
 		type = "toggle", name = "Auto Kill", icon = GAME_ICONS.sword, noSave = false,
-		desc = "Goes to the Target's area, pulls them to you and keeps punching them (fights to the death, no healing). Works on PC and mobile.",
+		desc = "Goes to the Target's area and keeps punching them (fights to the death). Pull enemies decides if they're pulled to you. PC + mobile.",
 		isLocked = function()
 			if mode ~= "single" or not target.needs then return false, true end   -- only the Bully has a requirement
 			local ok, bt, fs = canHunt()
@@ -4445,14 +4449,12 @@ do
 			local tracked = {}   -- Bully humanoid -> true while alive (to count kills)
 			local pulled = 0
 			local aimPos = nil   -- where the next punch goes (the middle of the stack, or the closest NPC's real spot)
-			-- SMART PULL: pulling only works when the server accepts the NPCs' new spot (it does on some devices / executors, not on
-			-- others). So every visit starts by pulling; if 2 punches in a row at a pulled stack take NO health off any of them,
-			-- pulling doesn't work here -> for the rest of this visit the NPCs are punched where they really are (closest first).
-			local pullOk, missStreak, lastStack, lastPunch = true, 0, {}, nil
-			local pullChecked = false   -- true once a punch at the pulled stack did damage (the pull is known to work)
-			local function newVisit() pullOk, missStreak, lastPunch, pullChecked = true, 0, nil, false end
-			-- pull this target? (not when this visit found it doesn't work, and never when it is remembered as "no pull")
-			local function pulling() return pullOk and not noPull[target.name] end
+			-- pulling follows the "Pull enemies" toggle. pullChecked = a punch at the pulled stack did damage this visit
+			-- (the Strongest damage test waits for that when pulling, so a pull that doesn't land isn't counted as "Too Tough")
+			local lastStack, lastPunch = {}, nil
+			local pullChecked = false
+			local function newVisit() lastPunch, pullChecked = nil, false end
+			local function pulling() return SPTS.pullEnemies == true end
 			local away, awayUntil, lastKillAt = false, 0, 0   -- away = training while the targets respawn
 			local healing, hits, lastHp = false, {}, nil       -- (leftover, not used for leaving anymore)
 			local deathsInRow, deadNow = 0, false
@@ -4692,21 +4694,12 @@ do
 						end
 						-- press R
 						if pulled > 0 then
-							if os.clock() - lastR >= R_EVERY then
+							if os.clock() - lastR >= rEvery() then
 								lastR = os.clock()
-								-- did the LAST punch at the pulled stack take health off any of them?
-								if pulling() and lastPunch then
-									local hit = false
+								-- did the LAST punch at the pulled stack take health off any of them? (only for the damage test)
+								if pulling() and lastPunch and not pullChecked then
 									for h, h0 in pairs(lastPunch) do
-										if not h.Parent or h.Health <= 0 or h.Health < h0 - 1e-6 then hit = true break end
-									end
-									missStreak = hit and 0 or (missStreak + 1)
-									if hit then pullChecked = true end
-									if missStreak >= 2 then
-										pullOk = false
-										noPull[target.name] = true   -- remembered: this NPC is never pulled again
-										saveNoPull()
-										SPTS.log("hunt", ("Pulling %s doesn't work (2 punches missed) - from now on it is punched where it really is (saved)"):format(target.name))
+										if not h.Parent or h.Health <= 0 or h.Health < h0 - 1e-6 then pullChecked = true break end
 									end
 								end
 								lastPunch = nil
@@ -5009,6 +5002,12 @@ do
 
 	-- details: kills this session per NPC, and the ALL results
 	-- SLIDER "Respawn Wait": seconds you train after clearing a target before going back to it (every mode), 15 s - 5 min, steps of 5 s
+	local pullRow = {
+		-- TOGGLE "Pull enemies": pull the NPCs to you and hold them (OFF = punch them where they stand)
+		type = "toggle", name = "Pull enemies", icon = "🧲", default = false,
+		desc = "ON: pulls the NPCs to you and holds them there. OFF: punches them where they stand.",
+		callback = function(v) SPTS.pullEnemies = v == true end,
+	}
 	local respawnRow = {
 		type = "slider", name = "Respawn Wait", icon = "⏳", min = 15, max = 300, default = RESPAWN, step = 5, suffix = " s",
 		desc = "After clearing a target, trains this long before going back to it (15 s to 5 minutes).",
@@ -5320,7 +5319,7 @@ do
 		showPrio(false, true)
 	end
 	TAB_SCRIPTS.Hunt = { pages = {
-		{ name = "Kill", entries = { targetRow, prioRows[1], prioRows[2], prioRows[3], prioRows[4], prioRows[5], entry, respawnRow, killInfo, allInfo } },
+		{ name = "Kill", entries = { targetRow, prioRows[1], prioRows[2], prioRows[3], prioRows[4], prioRows[5], entry, pullRow, respawnRow, killInfo, allInfo } },
 	} }
 	-- Trade + Collectibles live in the Shop tab now (built below)
 	SPTS._shopTrade = { packRow, amountRow, packToggle, hideRow, tradeInfo }
