@@ -1,12 +1,12 @@
 --// =====================================================================================================
---// WORST Hub - UI only (Super Power Training Simulator)
---// Every game feature was removed. What is left is the window itself and its controls:
---//   * Home tab      : welcome line, PLAYER STATUS card (your 5 SPTS stats, read-only), 4 right-hand cards, Discord card (Ping / FPS / Executor)
---//   * Train / Stats / Hunt / Players tabs : empty (title + subtitle), ready for your own rows in TAB_SCRIPTS
---//   * Settings tab  : "Ui" page (Animated Background, keybind, Auto Save, Show FPS, Mini Ui, Save Configuration, Configuration List)
---//                     + Reset Script button
---//   * the frame     : title bar, sidebar, footer, animated background, ash effects, drag / resize, minimize bubble,
---//                     unload dialog, opening animation
+--// WORST Hub (Super Power Training Simulator)
+--//   * Home     : welcome line, PLAYER STATUS card (your 5 SPTS stats), 4 right-hand status cards, Discord card (Ping / FPS / Executor)
+--//   * Main     : Train (Main / Sub Train, BT Chain, Death Grind, Auto Train ...), Quest (Auto Quest, Auto Claim), Teleport
+--//   * Stats    : Buy (Auto Buy Multipliers), Estimate (time to reach a stat goal)
+--//   * Hunt     : Kill (Auto Kill), Trade (Auto Open Packs), Collectibles (auto claim)
+--//   * Players  : spectate / teleport to a player
+--//   * Logs     : everything the hub did, newest first
+--//   * Settings : Ui page (background, keybind, configs, FPS, Anti Afk, rejoin, server hop) + General page, Reset Script button
 --// Add a tab: add a row to `navItems`, then give it an entry list in `TAB_SCRIPTS`.
 --// =====================================================================================================
 
@@ -120,12 +120,12 @@ SPTS.mainTrain = "Movement Speed"   -- the Train tab's "Main Train" dropdown cha
 --   None             -> nothing extra (Fist main: just the fist)
 SPTS.FIST_MOVE = "Fist + Move/Jump"
 SPTS.MOVE_SUB = "Movement/Jump"
-SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "None" }   -- every option (each Main Train shows its own part)
+SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
-	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "None" },
+	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
 	Fist = { "Fist Strength", "Movement/Jump", "None" },   -- Fist Strength shows grey (it's already the Main Train)
 }
 -- LOGS: SPTS.log(kind, text) adds a line to the Logs tab (newest first). kind picks the icon:
@@ -148,7 +148,10 @@ function SPTS.subMoves(sub)
 end
 
 -- TRAINING SPOTS: one list per Main Train option. at = the stat you need before the hub sends you there
--- (Body Toughness: real = the BT the area is made for. With at least that much, its damage can't one-shot you.)
+-- (Body Toughness, numbers from the game's owner: real = "Req" (recommended), at = "Min" (you survive one tick: Death Grind ON
+--  goes there), afk = "AFK" (you never die there: Death Grind OFF goes there).
+--  Game names: 100 = Ice Pool, 10K = Fire Pool, 100K = Iceberg, 1M = Tornado, 10M = Volcano, 1B = Green Fire,
+--  100B = Green BT Pool, 10T = Red BT Pool)
 -- (the hub picks the LAST spot in the list you have enough for; with less than the first one, it still uses the first one).
 -- Testing values - change "at" or the CFrames any time.
 SPTS.MODE_KEY = { ["Movement Speed"] = "MS", ["Jump Power"] = "JF", Fist = "FS", ["Body Toughness"] = "BT", Psychic = "PP" }
@@ -160,14 +163,14 @@ SPTS.SPOTS = {
 		{ name = "Jump Power spot", at = 0, cf = CFrame.new(-460.069091796875, 261.6107177734375, 1483.9888916015625, 0.8484405279159546, -7.561325077176662e-08, -0.5292907357215881, 1.0850984466515001e-07, 1, 3.1081025753110225e-08, 0.5292907357215881, -8.380366267601858e-08, 0.8484405279159546) },
 	},
 	["Body Toughness"] = {
-		{ name = "100 BT area", real = 100,         at = 100,   cf = CFrame.new(365.3988952636719, 249.73130798339844, -444.9299011230469, 0.16098934412002563, 2.9979730697959894e-08, -0.9869561195373535, -3.048168295549658e-08, 1, 2.5403869230444798e-08, 0.9869561195373535, 2.599433202021828e-08, 0.16098934412002563) },
-		{ name = "10K BT area", real = 10e3,         at = 3e3,   cf = CFrame.new(358.66314697265625, 263.7174987792969, -492.30523681640625, 0.9736571907997131, -1.785441838819679e-08, 0.22801673412322998, 7.923990352765031e-10, 1, 7.49194697391431e-08, -0.22801673412322998, -7.276519653487412e-08, 0.9736571907997131) },
-		{ name = "100K BT area (Igloo)", real = 100e3, at = 40e3,  cf = CFrame.new(1634.7552490234375, 268.7886962890625, 2248.580810546875, -0.482649564743042, 8.601809753372436e-08, -0.8758135437965393, -2.4854697855403174e-08, 1, 1.119121861847816e-07, 0.8758135437965393, 7.578245231343317e-08, -0.482649564743042) },
-		{ name = "1M BT area", real = 1e6,          at = 500e3, cf = CFrame.new(-2302.684326171875, 992.5628662109375, 1070.8544921875, -0.21917246282100677, -8.346239610546036e-08, 0.9756861329078674, 5.3294794355451813e-08, 1, 9.751409635327946e-08, -0.9756861329078674, 7.337139606988785e-08, -0.21917246282100677) },
-		{ name = "10M BT area", real = 10e6,         at = 4e6,   cf = CFrame.new(-1986.154052734375, 714.2738037109375, -1875.56884765625, -0.12522459030151367, 1.021867390704756e-07, -0.9921284317970276, 3.808199977584081e-09, 1, 1.0251682880380031e-07, 0.9921284317970276, 9.059403893729723e-09, -0.12522459030151367) },
-		{ name = "1B BT area", real = 1e9,          at = 400e6, cf = CFrame.new(-245.6688232421875, 286.7898864746094, 983.9356079101562, -0.9992689490318298, 4.152802262069599e-07, 0.038231078535318375, 5.846742965331941e-07, 1, 0.0000044196144699526485, -0.038231078535318375, 0.0000044387361413100734, -0.9992689490318298) },
-		{ name = "100B BT area", real = 100e9,        at = 15e6,  cf = CFrame.new(-275.1102294921875, 281.4194030761719, 993.6593017578125, -0.7065390944480896, 2.836717349907758e-08, 0.7076740264892578, -1.3914760010891314e-08, 1, -5.397753000124794e-08, -0.7076740264892578, -4.798435071506901e-08, -0.7065390944480896) },
-		{ name = "10T BT area", real = 10e12,         at = 500e9, safeAt = 500e9,cf = CFrame.new(-281.7051696777344, 281.4198913574219, 1010.7372436523438, -0.8232418298721313, 4.433037759099534e-08, 0.5676908493041992, -1.911399571952188e-08, 1, -1.058072740534044e-07, -0.5676908493041992, -9.795581235039208e-08, -0.8232418298721313) },
+		{ name = "100 BT area", real = 100,         at = 5,     afk = 300,  cf = CFrame.new(365.3988952636719, 249.73130798339844, -444.9299011230469, 0.16098934412002563, 2.9979730697959894e-08, -0.9869561195373535, -3.048168295549658e-08, 1, 2.5403869230444798e-08, 0.9869561195373535, 2.599433202021828e-08, 0.16098934412002563) },
+		{ name = "10K BT area", real = 10e3,         at = 500,   afk = 35e3,  cf = CFrame.new(358.66314697265625, 263.7174987792969, -492.30523681640625, 0.9736571907997131, -1.785441838819679e-08, 0.22801673412322998, 7.923990352765031e-10, 1, 7.49194697391431e-08, -0.22801673412322998, -7.276519653487412e-08, 0.9736571907997131) },
+		{ name = "100K BT area (Igloo)", real = 100e3, at = 5e3,   afk = 360e3,  cf = CFrame.new(1634.7552490234375, 268.7886962890625, 2248.580810546875, -0.482649564743042, 8.601809753372436e-08, -0.8758135437965393, -2.4854697855403174e-08, 1, 1.119121861847816e-07, 0.8758135437965393, 7.578245231343317e-08, -0.482649564743042) },
+		{ name = "1M BT area", real = 1e6,          at = 50e3,  afk = 3.6e6,  cf = CFrame.new(-2302.684326171875, 992.5628662109375, 1070.8544921875, -0.21917246282100677, -8.346239610546036e-08, 0.9756861329078674, 5.3294794355451813e-08, 1, 9.751409635327946e-08, -0.9756861329078674, 7.337139606988785e-08, -0.21917246282100677) },
+		{ name = "10M BT area", real = 10e6,         at = 500e3, afk = 38e6,  cf = CFrame.new(-1986.154052734375, 714.2738037109375, -1875.56884765625, -0.12522459030151367, 1.021867390704756e-07, -0.9921284317970276, 3.808199977584081e-09, 1, 1.0251682880380031e-07, 0.9921284317970276, 9.059403893729723e-09, -0.12522459030151367) },
+		{ name = "1B BT area", real = 1e9,          at = 50e6,  afk = 3.8e9,  cf = CFrame.new(-245.6688232421875, 286.7898864746094, 983.9356079101562, -0.9992689490318298, 4.152802262069599e-07, 0.038231078535318375, 5.846742965331941e-07, 1, 0.0000044196144699526485, -0.038231078535318375, 0.0000044387361413100734, -0.9992689490318298) },
+		{ name = "100B BT area", real = 100e9,        at = 5e9,   afk = 380e9,  cf = CFrame.new(-275.1102294921875, 281.4194030761719, 993.6593017578125, -0.7065390944480896, 2.836717349907758e-08, 0.7076740264892578, -1.3914760010891314e-08, 1, -5.397753000124794e-08, -0.7076740264892578, -4.798435071506901e-08, -0.7065390944480896) },
+		{ name = "10T BT area", real = 10e12,         at = 500e9, afk = 38e12, cf = CFrame.new(-281.7051696777344, 281.4198913574219, 1010.7372436523438, -0.8232418298721313, 4.433037759099534e-08, 0.5676908493041992, -1.911399571952188e-08, 1, -1.058072740534044e-07, -0.5676908493041992, -9.795581235039208e-08, -0.8232418298721313) },
 	},
 	Fist = {
 		{ name = "100 FS area",  at = 100,   cf = CFrame.new(434.526123046875, 249.18885803222656, 989.2938232421875, -0.7952089905738831, -7.408980451373282e-08, 0.6063354015350342, -7.372101862301861e-08, 1, 2.550764044428888e-08, -0.6063354015350342, -2.4415760080387372e-08, -0.7952089905738831) },
@@ -186,8 +189,7 @@ SPTS.SPOTS = {
 		{ name = "1Sx Psychic area",  at = 1e21,   cf = CFrame.new(-2597.354248046875, 5553.58349609375, -554.2191162109375, -0.5275428891181946, -2.5607540976579912e-08, -0.849528431892395, -9.320413596469734e-08, 1, 2.7734959218150834e-08, 0.849528431892395, 9.381093946103647e-08, -0.5275428891181946) },
 		{ name = "250Sx Psychic area", at = 250e21, cf = CFrame.new(-2631.37646484375, 5570.654296875, -422.435546875, 0.31996044516563416, 3.954846761189401e-08, -0.9474309086799622, -4.624658700436157e-08, 1, 2.612474325758285e-08, 0.9474309086799622, 3.545656213077564e-08, 0.31996044516563416) },
 		{ name = "60Sp Psychic area", at = 60e24,  cf = CFrame.new(-2629.18505859375, 5550.43310546875, -503.2735290527344, -0.31465035676956177, -2.33671269000979e-08, -0.9492076635360718, -1.74567382771329e-08, 1, -1.883082134668257e-08, 0.9492076635360718, 1.0644944481441598e-08, -0.31465035676956177) },
-		-- (same CFrame as 60Sp for now - replace it when you have the real one)
-		{ name = "150Oc Psychic area", at = 150e27, cf = CFrame.new(-2629.18505859375, 5550.43310546875, -503.2735290527344, -0.31465035676956177, -2.33671269000979e-08, -0.9492076635360718, -1.74567382771329e-08, 1, -1.883082134668257e-08, 0.9492076635360718, 1.0644944481441598e-08, -0.31465035676956177) },
+		{ name = "150Oc Psychic area", at = 150e27, cf = CFrame.new(-2741.880615234375, 5630.5556640625, -548.2213134765625, -0.36389607191085815, -3.371819934372411e-09, -0.9314395785331726, -2.4018483202326024e-08, 1, 5.763563848404374e-09, 0.9314395785331726, 2.446910407627456e-08, -0.36389607191085815) },
 	},
 }
 local SPTS_STAT_NAME = { MS = "Movement Speed", JF = "Jump Force", FS = "Fist Strength", BT = "Body Toughness", PP = "Psychic Power" }
@@ -210,13 +212,51 @@ SPTS.spotCap = {}
 -- Picks the training spot for a Main Train option from your stat.
 -- Returns { spot = {...}, nextSpot = {...} or nil, have = number, key = "BT" ..., best = "...", next = "..." } or nil.
 -- BODY TOUGHNESS has two ways to pick the area (the "Death Grind" toggle under Main Train):
---   Death Grind ON  : an area from its "at" number (you can tank a few ticks there; you die now and then, that's the point)
---   Death Grind OFF : an area only from SAFE_X x its recommended BT ("real") - there you don't die. Low HP -> one area back.
+--   Death Grind ON  : an area from its "at" number (= the owner's "Min": you survive one tick; you die now and then, that's the point)
+--   Death Grind OFF : an area only from its "afk" number (= the owner's "AFK") - there you don't die. Low HP -> one area back.
 SPTS.deathGrind = true
-SPTS.SAFE_X = 3   -- recommended 100 -> safe at 300 (the same for every BT area)
+SPTS.SAFE_X = 3   -- CHAINS only (no AFK numbers for chains yet): Death Grind OFF = 3x the chain's recommended
+-- BT CHAINS (new game system): hold the chain tool (slot 5), THEN RemoteEvent "BTWeight_Request" n starts chain n (the game answers
+-- "OnEquipBTWeight" with the chain's weight, Chain 1 = 25T). A chain multiplies BT gains a LOT (100 BT area: 40.96K -> 12.29B a tick)
+-- but every BT area's recommended BT goes way up. Unequipping the chain tool ends it.
+SPTS.chain = 1   -- which chain (the "BT Chain" dropdown); it is only used while Sub Train = "Chain"
+-- No chain can be equipped under 25T Body Toughness.
+SPTS.CHAIN_MIN = 25e12
+-- true while a chain is used: Main Train Body Toughness + Sub Train "Chain" + enough BT for the chain's first area
+-- (Death Grind ON: its recommended, OFF: 3x it; never under CHAIN_MIN). Under that, BT is trained normally without the chain.
+function SPTS.chainActive(mode)
+	if not ((mode or SPTS.mainTrain) == "Body Toughness" and SPTS.subTrain == "Chain" and SPTS.chain > 0) then return false end
+	local t = SPTS.CHAIN_REAL and SPTS.CHAIN_REAL[SPTS.chain]
+	local first = t and t["100 BT area"]
+	if not first then return false end
+	local need = math.max(SPTS.deathGrind and first or first * SPTS.SAFE_X, SPTS.CHAIN_MIN)
+	local bt = sptsStat("BT")
+	return bt ~= nil and bt >= need
+end
+SPTS.CHAIN_REAL = {
+	-- recommended BT of every area per chain stage (from the game's owner). Chain 2-4 are not tested in-game yet.
+	[1] = { ["100 BT area"] = 25e12, ["10K BT area"] = 66.25e12, ["100K BT area (Igloo)"] = 175.5e12, ["1M BT area"] = 465.2e12,
+		["10M BT area"] = 1.232e15, ["1B BT area"] = 3.267e15, ["100B BT area"] = 8.657e15, ["10T BT area"] = 22.94e15 },
+	[2] = { ["100 BT area"] = 60e15, ["10K BT area"] = 159e15, ["100K BT area (Igloo)"] = 421.3e15, ["1M BT area"] = 1.116e18,
+		["10M BT area"] = 2.958e18, ["1B BT area"] = 7.841e18, ["100B BT area"] = 20.77e18, ["10T BT area"] = 55.06e18 },
+	[3] = { ["100 BT area"] = 150e18, ["10K BT area"] = 397.5e18, ["100K BT area (Igloo)"] = 1.053e21, ["1M BT area"] = 2.791e21,
+		["10M BT area"] = 7.397e21, ["1B BT area"] = 19.60e21, ["100B BT area"] = 51.94e21, ["10T BT area"] = 137.6e21 },
+	[4] = { ["100 BT area"] = 399.9e21, ["10K BT area"] = 1.059e24, ["100K BT area (Igloo)"] = 2.808e24, ["1M BT area"] = 7.443e24,
+		["10M BT area"] = 19.72e24, ["1B BT area"] = 52.27e24, ["100B BT area"] = 138.5e24, ["10T BT area"] = 367.0e24 },
+}
+-- the recommended BT of a spot (with your chain, if one is on)
+function SPTS.spotReal(mode, s)
+	local ch = mode == "Body Toughness" and SPTS.chainActive(mode) and SPTS.CHAIN_REAL[SPTS.chain]
+	if ch then return ch[s.name] end
+	return s.real
+end
 function SPTS.spotNeed(mode, s)
-	if mode == "Body Toughness" and not SPTS.deathGrind and s.safeAt then return s.safeAt end   -- (10T: goes in at 500B, leaves before dying)
-	if mode == "Body Toughness" and not SPTS.deathGrind and s.real then return s.real * SPTS.SAFE_X end
+	local ch = mode == "Body Toughness" and SPTS.chainActive(mode) and SPTS.CHAIN_REAL[SPTS.chain]
+	if ch and ch[s.name] then   -- with a chain: Death Grind ON = from the recommended, OFF = SAFE_X x the recommended
+		return SPTS.deathGrind and ch[s.name] or ch[s.name] * SPTS.SAFE_X
+	end
+	if mode == "Body Toughness" and not SPTS.deathGrind and s.afk then return s.afk end   -- the area's AFK number (never dies there)
+	if mode == "Body Toughness" and not SPTS.deathGrind and s.real then return s.real * SPTS.SAFE_X end   -- (fallback: no afk number)
 	return s.at
 end
 function SPTS.spotAdvice(mode)
@@ -232,7 +272,7 @@ function SPTS.spotAdvice(mode)
 	-- you died at a spot: stay below it until the stat has grown (no death grinding)
 	local cap = SPTS.spotCap[mode]
 	local blockedSpot = cap and list[cap.idx + 1]
-	if cap and blockedSpot and blockedSpot.real and have >= blockedSpot.real then
+	if cap and blockedSpot and blockedSpot.real and have >= blockedSpot.real and not SPTS.chainActive(mode) then
 		SPTS.spotCap[mode] = nil   -- (you're strong enough for that area: a block there was a mistake)
 		cap = nil
 	end
@@ -674,6 +714,9 @@ do
 	connect(game:GetService("RunService").Heartbeat, throttled(function(dt)
 		if not window.Visible and not ghostShowing then return end
 		dt = math.min(dt, 0.1)
+		for i = #list, 1, -1 do   -- (a border whose card was removed, like an old Home card, is dropped from the list)
+			if not list[i].g.Parent then table.remove(list, i) end
+		end
 		for _, e in ipairs(list) do
 			if e.g.Parent and not e.paused then
 				e.rot = e.rot + dt * e.speed * e.dir
@@ -1278,7 +1321,7 @@ end
 
 ------------------------------------------------------------------ ANIMATED BACKGROUND (GIF cut into image sheets)
 -- Roblox can't play GIFs, so the GIF is cut into frames packed into 10 image sheets (bg_1.jpg ... bg_10.jpg) and flipped like a flipbook.
--- Put the 10 files into  <executor workspace>/WORSTHub/   -OR- upload them somewhere and set BG_URL to that folder link (ending with "/").
+-- Put the 10 files into  <executor workspace>/WORST - SPTS/   -OR- upload them somewhere and set BG_URL to that folder link (ending with "/").
 -- If the files can't be found the hub simply keeps its normal plain background.
 do
 	local BG_URL = "https://raw.githubusercontent.com/WORSTAsaiya/Background/main/"
@@ -1471,6 +1514,7 @@ loadstring(game:HttpGet(%q))()
 	end
 
 	-- joins the server whose player count is closest to Server Count (never this one, never a full one)
+	SPTS.isHopping = function() return hopping end   -- (Auto Rejoin ignores error messages while a hop is teleporting)
 	local function hop(reason)
 		if hopping then return false, "already hopping" end
 		hopping = true
@@ -1531,11 +1575,19 @@ loadstring(game:HttpGet(%q))()
 			local my = autoRun
 			task.spawn(function()
 				task.wait(10)   -- give the server time to load everyone first
+				local HOP_RETRY = 60   -- seconds to wait after a hop that didn't work (no server / teleport failed)
+				local retryAt = 0
 				while autoOn and alive and my == autoRun do
 					local n = #Players:GetPlayers()
-					if n >= hopIf and not hopping then
+					if n >= hopIf and not hopping and os.clock() >= retryAt then
 						FX.Status.set("hop", ("Server has %d players (Hop if %d) - hopping"):format(n, hopIf))
-						hop(("%d players here"):format(n))
+						local _, why = hop(("%d players here"):format(n))
+						if alive and autoOn and my == autoRun then   -- (still here: the hop didn't work)
+							retryAt = os.clock() + HOP_RETRY
+							FX.Status.set("hop", ("Waiting: couldn't hop (%s) - trying again"):format(tostring(why or "?")), HOP_RETRY)
+						end
+					elseif n < hopIf and os.clock() >= retryAt then
+						FX.Status.set("hop", nil)   -- (nothing to do: no card on Home)
 					end
 					task.wait(5)
 				end
@@ -1657,8 +1709,11 @@ local TAB_SCRIPTS = {
 		(function()
 			-- TOGGLE "Auto Rejoin when kicked": when Roblox shows a kick / disconnect message, joins the game again
 			-- (tries every 5 seconds until it works).
-			local on, watching = false, false
+			local on, watching, rejoining = false, false, false
 			local function rejoin()
+				if rejoining then return end   -- one rejoin loop at a time
+				if SPTS.isHopping and SPTS.isHopping() then return end   -- a server hop's own teleport, not a kick
+				rejoining = true
 				task.spawn(function()
 					local TS = game:GetService("TeleportService")
 					if SPTS.queueSelf then pcall(SPTS.queueSelf) end   -- the hub starts again after the rejoin
@@ -1666,6 +1721,7 @@ local TAB_SCRIPTS = {
 						pcall(function() TS:Teleport(game.PlaceId, player) end)
 						task.wait(5)
 					end
+					rejoining = false
 				end)
 			end
 			local function watch()
@@ -1926,7 +1982,11 @@ do
 		desc = "What you do at the Main Train spot (tool, or the leg weight for speed + jump).",
 		-- grey (can't be picked) when it is already the Main Train
 		isDisabled = function(opt) return SPTS.mainTrain == "Fist" and opt == "Fist Strength" end,
-		callback = function(opt) SPTS.subTrain = opt; SPTS.wakeEquip = true end,
+		callback = function(opt)
+			SPTS.subTrain = opt; SPTS.wakeEquip = true
+			SPTS.spotCap["Body Toughness"] = nil
+			if SPTS.onSubChanged then SPTS.onSubChanged() end   -- slides "BT Chain" down / up
+		end,
 	}
 	-- gives the Sub Train dropdown the options of this Main Train (an option that isn't there anymore -> the first one)
 	local function updateSubOptions(main)
@@ -1942,11 +2002,12 @@ do
 		SPTS.subTrain = pickOpt
 		SPTS.wakeEquip = true
 		if subEntry._refresh then subEntry._refresh(pickOpt) end
+		if SPTS.onSubChanged then SPTS.onSubChanged() end
 	end
 	-- TOGGLE "Death Grind": only shown for Main Train = Body Toughness (slides down / up like Sub Train)
 	local grindEntry = {
 		type = "toggle", name = "Death Grind", icon = "💀", default = true,
-		desc = "ON: harder BT areas, dies then rests one area lower (Rest Time). OFF: safe areas only (3x recommended), heals one area back.",
+		desc = "ON: harder BT areas, dies then rests one area lower (Rest Time). OFF: safe areas only (the area's AFK number), heals one area back.",
 		callback = function(v)
 			SPTS.deathGrind = v == true
 			SPTS.spotCap["Body Toughness"] = nil
@@ -1959,6 +2020,20 @@ do
 		type = "slider", name = "Rest Time", icon = "⏱", min = 0, max = 120, default = 30, step = 5, suffix = " s",
 		desc = "Death Grind: how long it trains one area lower after dying, before going back to die again.",
 		callback = function(v) SPTS.restTime = tonumber(v) or 30 end,
+	}
+	-- DROPDOWN "BT Chain": the game's new chains for Body Toughness (only shown with Body Toughness)
+	-- DROPDOWN "BT Chain": which chain - only slides down when Sub Train = "Chain"
+	local CHAIN_OPTS = { "Chain 1 (25T)", "Chain 2 (60Qa)", "Chain 3 (150Qi)", "Chain 4 (399.9Sx)" }   -- (the BT each chain needs; 2-4 not tested yet)
+	local chainEntry = {
+		type = "dropdown", name = "BT Chain", icon = "⛓", options = CHAIN_OPTS, default = CHAIN_OPTS[1], width = 220,
+		desc = "Holds this chain (slot 5) while training BT. Much bigger gains, much harder areas.",
+		callback = function(opt)
+			local n = 1
+			for i, o in ipairs(CHAIN_OPTS) do if o == opt then n = i end end
+			SPTS.chain = n
+			SPTS.chainSent = nil
+			SPTS.spotCap["Body Toughness"] = nil
+		end,
 	}
 	local slideState = {}
 	local function slideRow(entry, show, animate)
@@ -1996,6 +2071,10 @@ do
 		slideRow(subEntry, show, animate)
 		slideRow(grindEntry, SPTS.mainTrain == "Body Toughness", animate)
 		slideRow(restEntry, SPTS.mainTrain == "Body Toughness", animate)
+		slideRow(chainEntry, SPTS.mainTrain == "Body Toughness" and SPTS.subTrain == "Chain", animate)
+	end
+	SPTS.onSubChanged = function()
+		slideRow(chainEntry, SPTS.mainTrain == "Body Toughness" and SPTS.subTrain == "Chain", true)
 	end
 
 	-- writes the advice into the two rows (their description line)
@@ -2040,6 +2119,7 @@ do
 			end,
 		},
 		subEntry,
+		chainEntry,
 		grindEntry,
 		restEntry,
 		(function()
@@ -2053,6 +2133,8 @@ do
 			-- after dying the game takes your weight off: forget what was sent, so it is equipped again after the respawn
 			connect(player.CharacterAdded, function()
 				lastSent = nil
+				SPTS.chainSent = nil   -- the chain comes off when you die too
+				SPTS.chainReadyAt = os.clock() + 1.5
 				task.delay(1.5, function() lastSent = nil; SPTS.wakeEquip = true end)
 			end)
 			-- training spots live in SPTS.SPOTS (top of the script): the hub keeps you within SPOT_RADIUS of the right one (checked every SPOT_CHECK s)
@@ -2219,7 +2301,8 @@ do
 						local tag = hum:FindFirstChild("creator")
 						local byPlayer = tag and tag:IsA("ObjectValue") and tag.Value ~= nil
 						local spotNow = atIdx and list[atIdx]
-						local areaCould = spotNow and (not spotNow.real or sa.have < spotNow.real)
+						local sReal = spotNow and SPTS.spotReal(mode, spotNow)
+						local areaCould = spotNow and (not sReal or sa.have < sReal or SPTS.chainActive(mode))
 						if HP_MODES[mode] and atIdx and atIdx > 1 and #ticks == 0 then
 							if byPlayer or not areaCould then
 								SPTS.log("death", ("Died at %s, but not from the area (%s) - keeps training there"):format(
@@ -2246,7 +2329,8 @@ do
 				-- (e.g. 10B BT at the 1B area) you go straight there, even with low HP (after Hunt for example) - the 2-tick
 				-- check still pulls you out if it ever really gets dangerous.
 				local tSpot = list[target]
-				local risky = (tSpot and tSpot.real) and (sa.have < tSpot.real) or false
+				local tReal = tSpot and SPTS.spotReal(mode, tSpot)
+				local risky = tReal and (sa.have < tReal or SPTS.chainActive(mode)) or false
 				local want
 				if not HP_MODES[mode] then
 					-- Fist / Psychic / Movement Speed / Jump Power: no HP safety, just the best spot
@@ -2337,10 +2421,44 @@ do
 				return TOOL_KEY[mode], mode == "Psychic"
 			end
 
+			-- BT CHAIN: the chain is the tool on slot 5 (equipping it puts you in a sitting state like Psychic, unequipping it
+			-- cancels the chain). With a chain picked there is NO Sub Train: only the chain is held.
+			local CHAIN_KEY = Enum.KeyCode.Five
+			-- the chain only starts when it is IN YOUR HAND first: press 5, then ask for chain n
+			local function chainOnNow(n)
+				pressKey(CHAIN_KEY)
+				task.wait(0.5)
+				local rem = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvent")
+				if rem then pcall(function() rem:FireServer({ "BTWeight_Request", n }) end) end
+			end
 			local function holdTool(mode)
 				local kc, isPsy = keyFor(mode)
 				local char = player.Character
 				if not char then return end
+				local hum0 = char:FindFirstChildOfClass("Humanoid")
+				local chainOn = SPTS.chainActive(mode) and SPTS.belowMin ~= mode
+				if chainOn then
+					if not (hum0 and hum0.Health > 0) or os.clock() < (SPTS.chainReadyAt or 0) then return end
+					local held = char:FindFirstChildOfClass("Tool")
+					if SPTS.chainSent ~= SPTS.chain then
+						-- start (or just respawned): empty hands first, then the chain (slot 5)
+						if held then pcall(function() hum0:UnequipTools() end) task.wait(0.3) end
+						chainOnNow(SPTS.chain)
+						SPTS.chainSent, lastKey = SPTS.chain, CHAIN_KEY
+						SPTS.log("weight", "Put on BT Chain " .. SPTS.chain .. " (slot 5)")
+					elseif not held then
+						chainOnNow(SPTS.chain)   -- the chain came off: back on
+						lastKey = CHAIN_KEY
+						SPTS.log("weight", "BT Chain was off - put it back on")
+					end
+					return
+				elseif (SPTS.chainSent or 0) > 0 then
+					-- the chain is not wanted anymore: take it off (that ends the chain), then the normal tool below
+					if hum0 then pcall(function() hum0:UnequipTools() end) end
+					SPTS.chainSent, lastKey = nil, nil
+					SPTS.log("weight", "Took the BT chain off")
+					return
+				end
 				if not kc then
 					-- this training needs empty hands (e.g. Body Toughness + Movement/Jump): put away whatever is held (the push-ups too)
 					local hum = char:FindFirstChildOfClass("Humanoid")
@@ -2608,7 +2726,7 @@ do
 		nextRow,
 	}
 
-	local mainEntry, autoEntry = trainEntries[1], trainEntries[5]
+	local mainEntry, autoEntry = trainEntries[1], trainEntries[6]
 
 	------------------------------------------------------------------ QUEST page: Auto Quest
 	-- Reads the game's quest panels (PlayerGui.ScreenGui.<Panel>.MaxFrame1..20 -> QuestTxt / ProgTxt / RewardTxt) and trains
@@ -3320,13 +3438,14 @@ do
 		{ name = "Fist Strength", key = "FS", areas = {
 			{ at = 0, give = 1 }, { at = 100, give = 10 }, { at = 100e3, give = 100 }, { at = 1e9, give = 2000 },
 			{ at = 100e9, give = 40e3 }, { at = 10e12, give = 800e3 } } },
-		{ name = "Body Toughness", key = "BT", areas = {   -- (the "at" numbers Auto Train moves you at)
-			{ at = 0, give = 5 }, { at = 100, give = 5 }, { at = 10e3, give = 10 }, { at = 100e3, give = 20 }, { at = 700e3, give = 50 },
-			{ at = 3e6, give = 100 }, { at = 400e6, give = 2000 }, { at = 50e9, give = 40e3 }, { at = 4e12, give = 800e3 } } },
+		{ name = "Body Toughness", key = "BT", areas = {   -- "at" = where Auto Train moves you: filled in from SPTS.SPOTS (see areaIndex)
+			{ at = 0, give = 5 }, { spot = "100 BT area", give = 5 }, { spot = "10K BT area", give = 10 }, { spot = "100K BT area (Igloo)", give = 20 },
+			{ spot = "1M BT area", give = 50 }, { spot = "10M BT area", give = 100 }, { spot = "1B BT area", give = 2000 },
+			{ spot = "100B BT area", give = 40e3 }, { spot = "10T BT area", give = 800e3 } } },
 		{ name = "Psychic Power", key = "PP", areas = {
 			{ at = 0, give = 10 }, { at = 1e6, give = 100 }, { at = 1e9, give = 10e3 }, { at = 1e12, give = 1e6 }, { at = 1e15, give = 100e6 },
 			{ at = 1e17, give = 2e9 }, { at = 1e19, give = 40e9 }, { at = 1e21, give = 800e9 }, { at = 2.5e23, give = 60e12 },
-			{ at = 6e25, give = 5e15 }, { at = 1.5e28, give = 400e15 } } },
+			{ at = 6e25, give = 5e15 }, { at = 1.5e29, give = 400e15 } } },
 		{ name = "Movement Speed", key = "MS" },
 		{ name = "Jump Force", key = "JF" },
 	}
@@ -3335,7 +3454,19 @@ do
 	local estStat, estGoal = EST_STATS[3], nil
 	local estHist = {}   -- key -> { { time, value }, ... } (last 90 s)
 
+	-- BT: every area's "at" is the number Auto Train uses right now (Death Grind ON = Min, OFF = AFK, a chain = the chain numbers)
+	local BT_SPOT = {}
+	for _, sp in ipairs(SPTS.SPOTS["Body Toughness"] or {}) do BT_SPOT[sp.name] = sp end
+	local function refreshAt(st)
+		for _, a in ipairs(st.areas or {}) do
+			if a.spot and BT_SPOT[a.spot] then
+				local ok, need = pcall(SPTS.spotNeed, "Body Toughness", BT_SPOT[a.spot])
+				a.at = (ok and need) or a.at or 0
+			end
+		end
+	end
 	local function areaIndex(st, v)
+		refreshAt(st)
 		local idx = 1
 		for i, a in ipairs(st.areas) do if v >= a.at then idx = i end end
 		return idx
@@ -3778,7 +3909,7 @@ do
 	local entry
 	entry = {
 		type = "toggle", name = "Auto Kill", icon = "👊", noSave = false,
-		desc = "Goes to the Target's area, pulls them to you and keeps pressing R at them (leaves to heal before you die).",
+		desc = "Goes to the Target's area, pulls them to you and keeps pressing R at them (fights to the death, no healing).",
 		isLocked = function()
 			if mode ~= "single" or not target.needs then return false, true end   -- only the Bully has a requirement
 			local ok, bt, fs = canHunt()
@@ -3837,7 +3968,7 @@ do
 			local frameConn
 			frameConn = game:GetService("RunService").Heartbeat:Connect(function()
 				if not (on and alive and my == runId) then frameConn:Disconnect() return end
-				if away then pulled = 0 return end
+				if away or not SPTS.huntActive then pulled = 0 return end   -- Hunt has let go (respawn wait, or died there): don't hold you
 				local char = player.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -3909,6 +4040,7 @@ do
 							continue
 						end
 					end
+					if not SPTS.huntActive then SPTS.huntActive = true end   -- (after a death lock ended: Hunt takes over again)
 					local char = player.Character
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
 					local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -4431,9 +4563,10 @@ do
 						local nm = (nameL.Text:gsub("^%s+", ""):gsub("%s+$", ""))
 						local id = ids[nm:lower()]
 						if id and os.clock() - (collTried[id] or -999) > 30 then
+							local firstTry = collTried[id] == nil
 							collTried[id] = os.clock()
 							pcall(function() remote:FireServer({ "Claim_Collection_Reward", id }) end)
-							SPTS.log("quest", "Claimed collection reward: " .. nm)
+							if firstTry then SPTS.log("quest", "Claimed collection reward: " .. nm) end   -- (retries every 30 s stay quiet)
 							task.wait(0.4)
 						end
 					end
@@ -4454,9 +4587,10 @@ do
 				local complete = a and tonumber(a) >= tonumber(b)
 				local activated = rewardT and rewardT.Text:lower():find("activated", 1, true)
 				if complete and not activated and btn and btn.Visible and os.clock() - (collTried["set" .. setId] or -999) > 30 then
+					local firstTry = collTried["set" .. setId] == nil
 					collTried["set" .. setId] = os.clock()
 					pcall(function() remote:FireServer({ "Claim_SetItem_Reward", setId }) end)
-					SPTS.log("quest", "Claimed Hunt Index set reward: " .. name)
+					if firstTry then SPTS.log("quest", "Claimed Hunt Index set reward: " .. name) end   -- (retries stay quiet)
 					task.wait(0.4)
 				end
 			end
@@ -4512,7 +4646,9 @@ do
 		end
 		table.sort(options, function(a, b) return a:lower() < b:lower() end)
 		if #options == 0 then options[1] = NONE end
-		if playerRow and playerRow._refresh then playerRow._refresh() end
+		-- the picked player left (or nobody was picked / "No other players"): the first name in the list is picked and shown
+		if not (chosen and plrOf[chosen]) then chosen = options[1] end
+		if playerRow and playerRow._refresh then playerRow._refresh(chosen) end
 	end
 	rebuild()
 	connect(Players.PlayerAdded, function() task.defer(rebuild) end)
@@ -4625,9 +4761,9 @@ local function doReset()
 			if c then c.set("LeftControl") end
 		end
 	end)
-	-- 3) toggles whose default is ON go back on (Animated Background ...)
+	-- 3) toggles whose default is ON go back on (Animated Background, Auto Save ... - Auto Save then saves the reset state)
 	each(function(en)
-		if en.type == "toggle" and en.default == true and en.name ~= "Auto Save Configuration" and en._setUI then en._setUI(true) end
+		if en.type == "toggle" and en.default == true and en._setUI then en._setUI(true) end
 	end)
 	-- 4) interface: every page scrolled to the top, back on the first tab
 	for _, d in ipairs(window:GetDescendants()) do
@@ -6175,7 +6311,7 @@ local function buildScriptPage(tabName, entries)
 			buildRows(list, sp.entries or {}, tabName .. "/" .. tostring(sp.name or i))
 		end
 	else
-		local SUBTITLES = { Main = "Pick what you train most - Auto Train follows it.", Stats = "Buy stat multipliers in your own priority order.", Hunt = "Auto Kill NPCs for shards or their items, and Auto Trade.", Players = "Spectate, check stats or teleport to anyone in the server." }   -- tabName -> subtitle text
+		local SUBTITLES = { Main = "Pick what you train most - Auto Train follows it.", Stats = "Buy stat multipliers in your own priority order.", Hunt = "Auto Kill NPCs for shards or their items, and Auto Trade.", Players = "Spectate or teleport to anyone in the server." }   -- tabName -> subtitle text
 		label(page, SUBTITLES[tabName] or "Press a button to run its script.", 322, 149, 19, C.sub, Enum.Font.Gotham)
 		frame(page, 322, 179, 1084, 1, C.stroke)
 		local plist = newList(322, 201, 1084, 640, true)
@@ -6777,6 +6913,18 @@ do
 			end
 
 			local cards = {}
+			-- EMPTY SLOTS: a grey line sits behind every card slot. A card covers it; an empty slot shows it
+			-- ("Idle - nothing is running" in the first slot when nothing runs at all, "Nothing queued" in the others).
+			record.homeIdle = {}
+			for i = 1, 4 do
+				local idle = new("TextLabel", {
+					Name = "IdleText", Position = UDim2.fromOffset(0, (i - 1) * STEP), Size = UDim2.fromOffset(536, CARD_H),
+					BackgroundTransparency = 1, Text = "", TextColor3 = C.sub, TextSize = 16, Font = Enum.Font.GothamMedium,
+					TextTransparency = 1, ZIndex = 1,
+				}, stack)
+				idle.RichText = false
+				record.homeIdle[i] = idle
+			end
 			-- background features that always run: they never get a card on the Home page
 			local HIDE_FROM_HOME = { afk = true, rejoin = true }
 			-- Builds the ordered list: working now first, then waiting (soonest timer first).
@@ -6846,7 +6994,7 @@ do
 						end
 					end
 				end
-				for i, idle in ipairs(record.homeIdle or {}) do
+				for i, idle in ipairs(FX.introA == nil and record.homeIdle or {}) do   -- (not while the opening animation runs)
 					if idle.Parent then
 						idle.Text = (#want == 0 and i == 1) and "Idle - nothing is running" or "Nothing queued"
 						local goal = (i <= #want) and 1 or 0.35
@@ -7020,17 +7168,24 @@ do
 	-- NEW STAGES: a better training area opened (1M -> 10M BT ...) and new leg weights
 	task.spawn(function()
 		local lastIdx, lastLeg = {}, nil
+		local lastRule = {}   -- mode -> which numbers were used last time (chain on/off, which chain, Death Grind)
 		while alive do
 			pcall(function()
 				for _, mode in ipairs({ "Body Toughness", "Fist", "Psychic" }) do
 					local spots, key = SPTS.SPOTS[mode], SPTS.MODE_KEY[mode]
 					local have = sptsStat(key)
 					if have then
+						-- the same numbers Auto Train uses (a BT chain or Death Grind changes them)
+						local chainOn = mode == "Body Toughness" and SPTS.chainActive(mode)
+						local rule = tostring(chainOn and SPTS.chain or 0) .. "|" .. tostring(mode == "Body Toughness" and SPTS.deathGrind)
+						if lastRule[mode] ~= rule then lastIdx[mode] = nil end   -- the numbers changed: no "opened" line for that jump
+						lastRule[mode] = rule
 						local idx = 0
-						for i, sp in ipairs(spots) do if have >= sp.at then idx = i end end
+						for i, sp in ipairs(spots) do if have >= SPTS.spotNeed(mode, sp) then idx = i end end
 						if lastIdx[mode] and idx > lastIdx[mode] then
 							local from = spots[lastIdx[mode]]
-							SPTS.log("stage", ("%s: %s -> %s opened (you have %s)"):format(mode, from and from.name or "start", spots[idx].name, SPTS.fmt(have)))
+							SPTS.log("stage", ("%s%s: %s -> %s opened (you have %s)"):format(mode, chainOn and (" (Chain " .. SPTS.chain .. ")") or "",
+								from and from.name or "start", spots[idx].name, SPTS.fmt(have)))
 						end
 						lastIdx[mode] = idx
 					end
@@ -7692,7 +7847,8 @@ do
 		local panelRec
 		local okFx, fx = pcall(buildIntroFX)
 		if not okFx then warn("[WORST Hub] Opening animation: " .. tostring(fx)) fx = { update = function() end } end
-		while alive do
+		-- one frame of the animation; returns true when everything is drawn
+		local function frameStep()
 			local now = os.clock()
 			local el = now - t0
 			-- the real window (border, animated background, ash, title bar) slowly fades in, but only after the box has been drawn
@@ -7715,17 +7871,31 @@ do
 			end
 			if panelRec then panelRec.val = FX.bg and FX.panelTrans or 0 end
 			for _, e in ipairs(rec) do if e.obj.Parent then put(e, e.grp and e.grp.a or alphaNow) end end
-			if allDone then break end
+			return allDone
+		end
+		-- SAFETY NET: if the animation ever breaks, it stops right there and the hub is shown normally anyway
+		-- (everything visible, the click blocker removed, and your saved configuration still loaded).
+		while alive do
+			local okStep, done = pcall(frameStep)
+			if not okStep then
+				warn("[WORST Hub] Opening animation stopped (the hub is shown normally): " .. tostring(done))
+				break
+			end
+			if done then break end
 			RunService.RenderStepped:Wait()
 		end
 		pcall(function() addConn:Disconnect() end)
 		FX.introA = nil
 		for _, o in ipairs(fxObjects) do pcall(function() o:Destroy() end) end   -- the pen strokes / wipe masks are gone
 		if not alive then return end
-		if panelRec then panelRec.val = FX.bg and FX.panelTrans or 0 end
-		for _, e in ipairs(rec) do if e.obj.Parent then put(e, 1) end end   -- exactly the original look
+		pcall(function() if panelRec then panelRec.val = FX.bg and FX.panelTrans or 0 end end)
+		for _, e in ipairs(rec) do if e.obj.Parent then pcall(put, e, 1) end end   -- exactly the original look
 		pcall(function() blocker:Destroy() end)
-		Config.autoLoad()
+		local okLoad, errLoad = pcall(Config.autoLoad)
+		if not okLoad then
+			warn("[WORST Hub] Couldn't load the saved configuration: " .. tostring(errLoad))
+			Config.ready = true   -- Auto Save still works
+		end
 	end)
 end
 ------------------------------------------------------------------ UNLOAD CONFIRMATION (X button)
