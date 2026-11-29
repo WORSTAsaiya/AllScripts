@@ -3652,7 +3652,7 @@ end
 -- (nobody knows their stats yet): the death safety below is what protects you. When on:
 --   1. teleports you to the target's area (NPCs only load in when you are near), and back there if you wander off
 --   2. every frame, stacks every alive target near you on ONE spot in front of you ("Hold" - the server keeps sending them back)
---   3. aims at the middle of that stack (turns you + keeps the mouse on it) and presses R again and again
+--   3. punches the middle of that stack again and again (the game's Sphere Punch remote, aimed at the NPCs: works on PC AND mobile)
 --   4. all of them dead -> back to what you were doing (Auto Train / Auto Quest) for the RESPAWN time, then back to kill again
 --   5. Fights to the death (no healing / leaving).
 --      Only fights NPCs where your Fist + Body is at least the recommended TP. Died there -> not again until +50 % Fist + Body.
@@ -3785,10 +3785,11 @@ do
 	local function locked(name) return not allowedInAll(name) end
 	local AREA_LEASH = 80    -- studs: further than this from the target's area -> back to it
 	local PULL_RANGE = 300   -- studs: targets this close to you are pulled
-	local R_EVERY    = 0.35  -- seconds between R presses
+	local R_EVERY    = 1.05  -- seconds between two punches (the game's Sphere Punch cooldown is 1 s)
 	local SCAN_EVERY = 1.5   -- seconds between map scans for Bullies (scanning is slow)
-	local STACK_DIST = 6     -- studs from you, on the line your mouse points along, where every target is stacked
-	local RESPAWN    = 15    -- seconds a Bully needs to respawn: after clearing them, you train meanwhile and come back
+	local STACK_DIST = 6     -- studs in front of you where every target is stacked
+	local RESPAWN    = 15    -- default of the "Respawn Wait" slider: seconds you train after clearing a target, then come back
+	SPTS.respawnWait = RESPAWN
 	local VIM_ok, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
 
 	-- an NPC's real name: the label above its head ("Bully"), else its DisplayName / model / folder name
@@ -3831,13 +3832,93 @@ do
 	end
 	SPTS.canHuntBully = canHunt
 
+	-- HIERARCHY: weakest -> strongest, from each NPC's "Tier" on the game's own boards. When a board can't be read yet,
+	-- the fixed ALL_ORDER list is used instead.
+	local function hierarchy()
+		local b = readBoards()
+		local list = {}
+		for i, n in ipairs(ALL_ORDER) do
+			local tier = b[n] and b[n].tier
+			if not tier then return table.clone(ALL_ORDER) end   -- (a board is missing: the fixed order)
+			list[#list + 1] = { name = n, tier = tier, i = i }
+		end
+		table.sort(list, function(x, y) if x.tier ~= y.tier then return x.tier < y.tier end return x.i < y.i end)
+		local names = {}
+		for _, it in ipairs(list) do names[#names + 1] = it.name end
+		return names
+	end
+
+	-- TOO TOUGH (Strongest only): an NPC you can't damage fast enough. Saved in WORST - SPTS/hunt_tough.json:
+	-- name -> { fs = your Fist when it failed, needFS = the Fist that should pass the test }
+	local tough = {}
+	pcall(function()
+		local raw = Store.read("hunt_tough.json")
+		if raw then
+			local d = HttpService:JSONDecode(raw)
+			if type(d) == "table" then tough = d end
+		end
+	end)
+	local function saveTough() pcall(Store.write, "hunt_tough.json", HttpService:JSONEncode(tough)) end
+	local tested = {}   -- name -> true: passed the damage test this session (no need to test again)
+	-- true while the NPC is marked Too Tough and your Fist hasn't reached its needed Fist yet
+	local function tooTough(name)
+		local t = tough[name]
+		if not t then return false end
+		local fs = sptsStat("FS")
+		if t.needFS and fs and fs >= t.needFS then return false end   -- enough Fist now: it gets tested again
+		return true
+	end
+
+	-- the dropdown name of one part of a combined target ("rogue" -> "Rogue", "the bolt" -> "The Bolt")
+	local function partName(part) return (part:gsub("^%l", string.upper):gsub(" %l", string.upper)) end
+
+	-- STRONGEST: can this NPC be hunted right now? (requirement known and met, no death lock, not Too Tough)
+	local fightable
+	fightable = function(name)
+		local t = TARGET_BY[name]
+		if not t then return false end
+		if #t.names > 1 then   -- "Rogue + Slayer": both of them must be fightable
+			for _, part in ipairs(t.names) do if not fightable(partName(part)) then return false end end
+			return not locked(name) and not tooTough(name)
+		end
+		if t.needs and not canHunt() then return false end
+		if not (t.needs or t.needBT or (readBoards()[name] and readBoards()[name].req)) then return false end   -- requirement unknown: skipped
+		if impossible(name) or locked(name) or tooTough(name) then return false end
+		return true
+	end
+	-- the strongest target you can hunt right now (or nil). "Rogue + Slayer" counts as one step above the stronger of the two.
+	local function strongestPick()
+		local h = hierarchy()
+		local order = {}   -- strongest first
+		for i = #h, 1, -1 do order[#order + 1] = h[i] end
+		local ri, si = table.find(order, "Rogue"), table.find(order, "Slayer")
+		if ri and si then table.insert(order, math.min(ri, si), "Rogue + Slayer") end
+		for _, n in ipairs(order) do
+			if fightable(n) then return TARGET_BY[n] end
+		end
+		return nil
+	end
+	-- the text shown when nothing can be hunted
+	local function tooWeakText()
+		local ok, bt, fs = canHunt()
+		if not ok then
+			return ("YOU ARE TOO WEAK TO HUNT - Bully needs %s Body Toughness + %s Fist (you have %s / %s)"):format(
+				SPTS.fmt(NEED_BT), SPTS.fmt(NEED_FS), SPTS.fmt(bt), SPTS.fmt(fs))
+		end
+		return "Nothing to hunt right now (every NPC you can fight is locked or Too Tough) - training"
+	end
+
 	-- the targets to cycle through right now, in order (a target with a requirement you don't meet is left out)
 	local function rotation()
 		local list, seen = {}, {}
+		if mode == "Strongest" then   -- only ONE target: the strongest you can hunt
+			local best = strongestPick()
+			return best and { best } or {}
+		end
 		if mode == "ALL" then
 			-- HIERARCHY (weakest first): every NPC up to the first one you can't beat. That one is only re-tested once your
 			-- BT or Fist grew RETEST_GROWTH since it beat you; nothing stronger than it is tried at all.
-			for _, n in ipairs(ALL_ORDER) do
+			for _, n in ipairs(hierarchy()) do
 				local t = TARGET_BY[n]
 				if t then
 					if t.needs and not canHunt() then break end            -- (Bully's requirement not met: nothing after it either)
@@ -3885,6 +3966,9 @@ do
 		return nil, soonest
 	end
 
+	-- SPHERE PUNCH (the R skill): the game's own code does RemoteEvent:FireServer({ "Skill_SpherePunch", mouse.hit.p }) -
+	-- ONE Vector3 (the spot it hits), after turning your character toward that spot. Its cooldown is 1 second.
+	-- The hub sends it itself, aimed at the NPCs, so it needs no key and no mouse (PC and mobile). No remote found -> presses R.
 	local function pressR()
 		local ok = VIM_ok and pcall(function()
 			VIM:SendKeyEvent(true, Enum.KeyCode.R, false, game)
@@ -3894,6 +3978,17 @@ do
 		if not ok and typeof(keypress) == "function" and typeof(keyrelease) == "function" then
 			keypress(0x52); task.wait(0.05); keyrelease(0x52)
 		end
+	end
+	local function punchAt(pos)
+		local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvent")
+		if not (remote and pos) then pressR() return end
+		-- like the game: turn toward the spot first (only the way you face, not where you stand)
+		local char = player.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			pcall(function() hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(pos.X, hrp.Position.Y, pos.Z)) end)
+		end
+		pcall(function() remote:FireServer({ "Skill_SpherePunch", pos }) end)   -- pos = ONE Vector3, like mouse.hit.p
 	end
 	-- turn toward the target and put the mouse on it (R aims where the mouse is)
 	local function aimAt(hrp, pos)
@@ -3909,7 +4004,7 @@ do
 	local entry
 	entry = {
 		type = "toggle", name = "Auto Kill", icon = "👊", noSave = false,
-		desc = "Goes to the Target's area, pulls them to you and keeps pressing R at them (fights to the death, no healing).",
+		desc = "Goes to the Target's area, pulls them to you and keeps punching them (fights to the death, no healing). Works on PC and mobile.",
 		isLocked = function()
 			if mode ~= "single" or not target.needs then return false, true end   -- only the Bully has a requirement
 			local ok, bt, fs = canHunt()
@@ -3933,10 +4028,19 @@ do
 			local cache, cacheAt, lastR = nil, 0, 0
 			local tracked = {}   -- Bully humanoid -> true while alive (to count kills)
 			local pulled = 0
+			local aimPos = nil   -- the middle of the pulled NPCs (the punch is aimed here)
 			local away, awayUntil, lastKillAt = false, 0, 0   -- away = training while the targets respawn
 			local healing, hits, lastHp = false, {}, nil       -- (leftover, not used for leaving anymore)
 			local deathsInRow, deadNow = 0, false
 			local visitKills, arrivedAt = 0, os.clock()   -- kills at the current target this visit / when you got there
+			local test = nil   -- the damage test running right now (Strongest only)
+			-- Strongest: switch to another target
+			local function switchTo(t, why)
+				if not t or t == target then return end
+				SPTS.log("hunt", ("%s - now hunting %s"):format(why, t.name))
+				target = t
+				cache, hits, lastHp, visitKills, arrivedAt, test = nil, {}, nil, 0, os.clock(), nil
+			end
 			if mode ~= "single" then
 				local first, soon = pickNext(nil)
 				target = first or soon or target
@@ -3983,25 +4087,12 @@ do
 					hrp.CFrame = CFrame.new(target.cf.Position) * (hrp.CFrame - hrp.CFrame.Position)
 				end
 				if not cache then pulled = 0 return end
-				-- R fires wherever the game thinks your MOUSE points (it sends no position), so instead of moving the mouse the
-				-- Bullies are stacked ON THAT LINE: STACK_DIST studs from you, in the direction your mouse points.
-				local spot
-				local cam = workspace.CurrentCamera
-				if cam then
-					local m = UserInputService:GetMouseLocation()
-					local ray = cam:ViewportPointToRay(m.X, m.Y)
-					local params = RaycastParams.new()
-					local ignore = { char }
-					for _, b in ipairs(cache) do if b.root.Parent then ignore[#ignore + 1] = b.root.Parent end end
-					params.FilterDescendantsInstances = ignore
-					params.FilterType = Enum.RaycastFilterType.Exclude
-					local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
-					local aimAt3 = hit and hit.Position or (ray.Origin + ray.Direction * 1000)
-					local dir = aimAt3 - hrp.Position
-					if dir.Magnitude > 1 then spot = CFrame.new(hrp.Position + dir.Unit * STACK_DIST) end
-				end
-				spot = spot or (CFrame.new(hrp.Position) * target.cf.Rotation * CFrame.new(0, 0, -STACK_DIST))
-				local n = 0
+				-- every target is stacked STACK_DIST studs in front of you (no mouse needed), and the punch is aimed at them
+				local look = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+				if look.Magnitude < 0.01 then look = Vector3.new(target.cf.LookVector.X, 0, target.cf.LookVector.Z) end
+				if look.Magnitude < 0.01 then look = Vector3.new(0, 0, -1) end
+				local spot = CFrame.new(hrp.Position + look.Unit * STACK_DIST)
+				local n, sum = 0, Vector3.zero
 				for _, b in ipairs(cache) do
 					if b.hum.Parent and b.hum.Health > 0 and (b.root.Position - hrp.Position).Magnitude < PULL_RANGE then
 						pcall(function()
@@ -4009,10 +4100,11 @@ do
 							b.root.CFrame = spot * CFrame.Angles(0, math.pi, 0)   -- facing you
 						end)
 						n = n + 1
+						sum = sum + b.root.Position
 					end
 				end
 				pulled = n
-				-- (no mouse moving anymore: R goes where your mouse points, and that's exactly where they stand)
+				aimPos = (n > 0) and (sum / n) or nil   -- the middle of the stack: where the punch goes
 			end)
 
 			task.spawn(function()
@@ -4034,10 +4126,25 @@ do
 						if left <= 0 then
 							away, cache, visitKills, arrivedAt = false, nil, 0, os.clock()
 							SPTS.huntActive = true   -- back to the target's area (the leash below teleports you)
+							if mode == "Strongest" then switchTo(strongestPick(), "A stronger target is open") end
 						else
 							FX.Status.set("hunt", ("%s respawn in %ds - training meanwhile"):format(target.name, math.ceil(left)), left)
 							task.wait(0.25)
 							continue
+						end
+					end
+					-- STRONGEST: nothing you can hunt -> train; the target can't be hunted anymore (died there / Too Tough) -> next strongest
+					if mode == "Strongest" then
+						local best = strongestPick()
+						if not best then
+							SPTS.huntActive = false
+							cache, test = nil, nil
+							FX.Status.set("hunt", tooWeakText())
+							task.wait(1)
+							continue
+						end
+						if best ~= target and not fightable(target.name) then
+							switchTo(best, ("%s can't be hunted now"):format(target.name))
 						end
 					end
 					if not SPTS.huntActive then SPTS.huntActive = true end   -- (after a death lock ended: Hunt takes over again)
@@ -4076,28 +4183,79 @@ do
 								tracked[h] = nil   -- despawned (not a kill)
 							end
 						end
+						-- DAMAGE TEST (Strongest only, once per target per session): after 3 s the NPC must have lost 30 % of its HP
+						-- (down to 70 %), after 5 s 50 %. If not -> "Too Tough": saved with the Fist that should pass (damage grows
+						-- with Fist: 2x Fist = 2x damage), and Strongest goes to the next one until your Fist gets there.
+						if mode == "Strongest" and not tested[target.name] then
+							if not test and pulled > 0 then
+								test = { name = target.name, t0 = os.clock(), start = {}, passed3 = false }
+								for _, b in ipairs(cache or {}) do
+									if b.hum.Parent and b.hum.Health > 0 then test.start[b.hum] = b.hum.Health end
+								end
+							end
+							if test and test.name == target.name then
+								local el = os.clock() - test.t0
+								local best, any = 0, false   -- the most HP any of them lost (0..1)
+								for h, h0 in pairs(test.start) do
+									any = true
+									local mh = (h.MaxHealth > 0) and h.MaxHealth or h0
+									local lost = (h.Health <= 0) and 1 or math.max(h0 - h.Health, 0) / math.max(mh, 1)
+									if lost > best then best = lost end
+								end
+								local failAt
+								if not any then
+									test = nil   -- (nothing was there to test: tries again)
+								elseif best >= 0.5 then
+									-- passed
+									tested[target.name] = true
+									if tough[target.name] then
+										tough[target.name] = nil
+										saveTough()
+										SPTS.log("hunt", target.name .. " is no longer Too Tough")
+									end
+									test = nil
+								elseif el >= 3 and not test.passed3 then
+									if best < 0.3 then failAt = 3 else test.passed3 = true end
+								end
+								if test and not failAt and el >= 5 then failAt = 5 end
+								if test and failAt then
+									local fs = sptsStat("FS")
+									if fs then
+										local rate = best / math.max(el, 0.1)   -- HP lost per second
+										-- passing needs 10 % a second (30 % in 3 s, 50 % in 5 s)
+										local needFS = (rate > 0) and fs * (0.1 / rate) or fs * RETEST_GROWTH
+										needFS = math.max(needFS, fs * 1.05)
+										tough[target.name] = { fs = fs, needFS = needFS, at = os.time() }
+										saveTough()
+										SPTS.log("hunt", ("%s is Too Tough (%d%% HP lost in %ds) - back at %s Fist (you have %s)"):format(
+											target.name, math.floor(best * 100), failAt, SPTS.fmt(needFS), SPTS.fmt(fs)))
+									end
+									test = nil   -- (the next loop picks the next strongest)
+								end
+							end
+						end
 						-- press R
 						if pulled > 0 then
 							if os.clock() - lastR >= R_EVERY then
 								lastR = os.clock()
-								task.spawn(pressR)
+								task.spawn(punchAt, aimPos)
 							end
 							FX.Status.set("hunt", ("Fighting %s - %d pulled, %d killed"):format(target.name, pulled, kills))
 						elseif os.clock() - lastKillAt < 3 and os.clock() - lastKillAt > 0.8 then
 							-- just cleared every one here
-							readyAt[target.name] = lastKillAt + RESPAWN
-							if mode == "single" then
+							readyAt[target.name] = lastKillAt + SPTS.respawnWait
+							if mode == "single" or mode == "Strongest" then
 								away = true
-								awayUntil = lastKillAt + RESPAWN
+								awayUntil = lastKillAt + SPTS.respawnWait
 								SPTS.huntActive = false
 								SPTS.log("hunt", ("Cleared %s (%d killed so far) - training until they respawn"):format(target.name, kills))
 							else
 								moveOn(("Cleared %s (%d killed so far)"):format(target.name, kills))
 							end
 							lastKillAt = 0
-						elseif mode ~= "single" and visitKills == 0 and os.clock() - arrivedAt > SPAWN_WAIT then
+						elseif mode ~= "single" and mode ~= "Strongest" and visitKills == 0 and os.clock() - arrivedAt > SPAWN_WAIT then
 							-- nothing here to fight: come back later
-							readyAt[target.name] = os.clock() + RESPAWN
+							readyAt[target.name] = os.clock() + SPTS.respawnWait
 							moveOn(("No %s here"):format(target.name))
 						else
 							FX.Status.set("hunt", ("Waiting for %s to spawn"):format(target.name))
@@ -4116,7 +4274,8 @@ do
 								target.name, tp and SPTS.fmt(tp * RETEST_GROWTH) or "?"))
 							deathsInRow = 0
 							away, healing = false, false
-							if mode ~= "single" then moveOn("Died at " .. target.name) end
+							test = nil
+							if mode ~= "single" and mode ~= "Strongest" then moveOn("Died at " .. target.name) end   -- (Strongest: the next loop picks the next strongest)
 						end
 						FX.Status.set("hunt", "Waiting: respawning")
 					end
@@ -4292,6 +4451,7 @@ do
 
 	-------------------------------------------------- KILL page: Target (+ Multiple / ALL), priority rows, details
 	local TARGET_OPTIONS = table.clone(TARGET_NAMES)
+	table.insert(TARGET_OPTIONS, 1, "Strongest")   -- (above Bully)
 	TARGET_OPTIONS[#TARGET_OPTIONS + 1] = "Multiple"
 	TARGET_OPTIONS[#TARGET_OPTIONS + 1] = "ALL"
 	local PRIO_OPTIONS = table.clone(TARGET_NAMES)
@@ -4350,10 +4510,10 @@ do
 
 	local targetRow = {
 		-- DROPDOWN "Target": one NPC, Multiple (your priority list) or ALL (every NPC, weakest first)
-		type = "dropdown", name = "Target", icon = "🎯", options = TARGET_OPTIONS, default = TARGET_OPTIONS[1], width = 220,
-		desc = "One NPC, Multiple (your list below) or ALL (weakest first, up to the first one your Fist + Body can't beat).",
+		type = "dropdown", name = "Target", icon = "🎯", options = TARGET_OPTIONS, default = "Bully", width = 220,
+		desc = "Strongest (only the strongest you can beat), one NPC, Multiple (your list below) or ALL (weakest first).",
 		callback = function(opt)
-			if opt == "Multiple" or opt == "ALL" then
+			if opt == "Multiple" or opt == "ALL" or opt == "Strongest" then
 				mode = opt
 			else
 				mode = "single"
@@ -4365,6 +4525,17 @@ do
 	}
 
 	-- details: kills this session per NPC, and the ALL results
+	-- SLIDER "Respawn Wait": seconds you train after clearing a target before going back to it (every mode), 15 s - 5 min, steps of 5 s
+	local respawnRow = {
+		type = "slider", name = "Respawn Wait", icon = "⏳", min = 15, max = 300, default = RESPAWN, step = 5, suffix = " s",
+		desc = "After clearing a target, trains this long before going back to it (15 s to 5 minutes).",
+		format = function(v)
+			v = math.floor(v)
+			if v < 60 then return v .. " s" end
+			return ("%dm %02ds"):format(v // 60, v % 60)
+		end,
+		callback = function(v) SPTS.respawnWait = math.max(tonumber(v) or RESPAWN, 15) end,
+	}
 	local killInfo = { type = "info", name = "Kill Details", icon = "📊", noSave = true, desc = "No kills yet this session." }
 	local allInfo = { type = "info", name = "What You Can Fight", icon = "🧪", noSave = true, desc = "" }
 	task.spawn(function()
@@ -4383,12 +4554,25 @@ do
 					if next(b) then
 						local tp = myTP()
 						local can, nextN = {}, nil
-						for _, n in ipairs(ALL_ORDER) do
+						for _, n in ipairs(hierarchy()) do
 							local bd = b[n]
-							if bd and not impossible(n) and not nextN then can[#can + 1] = n
+							local okReq = not (TARGET_BY[n] and TARGET_BY[n].needs) or canHunt()   -- (Bully: 100M Body + 50M Fist)
+							if bd and okReq and not impossible(n) and not nextN then can[#can + 1] = n
 							elseif bd and not nextN then nextN = n end
 						end
+						if #can == 0 and not canHunt() then   -- can't even hunt the Bully
+							local t = tooWeakText()
+							if allInfo._desc.Text ~= t then allInfo._desc.Text = t end
+							return
+						end
 						local t = ("You: %s TP (Fist + Body)  ·  Can fight: %s"):format(tp and SPTS.fmt(tp) or "?", #can > 0 and table.concat(can, ", ") or "none yet")
+						-- Too Tough marks (Strongest's damage test)
+						local tt = {}
+						for _, n in ipairs(hierarchy()) do
+							if tooTough(n) and tough[n] then tt[#tt + 1] = ("%s (at %s Fist)"):format(n, SPTS.fmt(tough[n].needFS)) end
+						end
+						if tooTough("Rogue + Slayer") then tt[#tt + 1] = ("Rogue + Slayer (at %s Fist)"):format(SPTS.fmt(tough["Rogue + Slayer"].needFS)) end
+						if #tt > 0 then t = t .. "  ·  Too Tough: " .. table.concat(tt, ", ") end
 						if nextN and TARGET_BY[nextN] and TARGET_BY[nextN].needBT then
 							local o = TARGET_BY[nextN]
 							t = t .. ("  ·  Next: %s at %s Body + %s Fist"):format(nextN, SPTS.fmt(o.needBT), SPTS.fmt(o.needFS or 0))
@@ -4620,7 +4804,7 @@ do
 		showPrio(false, true)
 	end
 	TAB_SCRIPTS.Hunt = { pages = {
-		{ name = "Kill", entries = { targetRow, prioRows[1], prioRows[2], prioRows[3], prioRows[4], prioRows[5], entry, killInfo, allInfo } },
+		{ name = "Kill", entries = { targetRow, prioRows[1], prioRows[2], prioRows[3], prioRows[4], prioRows[5], entry, respawnRow, killInfo, allInfo } },
 		{ name = "Trade", entries = { packRow, amountRow, packToggle, hideRow, tradeInfo } },
 		{ name = "Collectibles", entries = { collClaimRow, collRows[1], collRows[2], collRows[3], indexRow } },
 	} }
