@@ -1946,12 +1946,19 @@ do
 	-- TOGGLE "Death Grind": only shown for Main Train = Body Toughness (slides down / up like Sub Train)
 	local grindEntry = {
 		type = "toggle", name = "Death Grind", icon = "💀", default = true,
-		desc = "ON: harder BT areas, dies then rests 30 s one area lower. OFF: safe areas only (3x recommended), heals one area back.",
+		desc = "ON: harder BT areas, dies then rests one area lower (Rest Time). OFF: safe areas only (3x recommended), heals one area back.",
 		callback = function(v)
 			SPTS.deathGrind = v == true
 			SPTS.spotCap["Body Toughness"] = nil
 			SPTS.wakeEquip = true
 		end,
+	}
+	-- SLIDER "Rest Time": seconds Death Grind rests one area lower after a death (only shown with Body Toughness)
+	SPTS.restTime = 30
+	local restEntry = {
+		type = "slider", name = "Rest Time", icon = "⏱", min = 0, max = 120, default = 30, step = 5, suffix = " s",
+		desc = "Death Grind: how long it trains one area lower after dying, before going back to die again.",
+		callback = function(v) SPTS.restTime = tonumber(v) or 30 end,
 	}
 	local slideState = {}
 	local function slideRow(entry, show, animate)
@@ -1988,6 +1995,7 @@ do
 		if subEntry._row then subShown = show end
 		slideRow(subEntry, show, animate)
 		slideRow(grindEntry, SPTS.mainTrain == "Body Toughness", animate)
+		slideRow(restEntry, SPTS.mainTrain == "Body Toughness", animate)
 	end
 
 	-- writes the advice into the two rows (their description line)
@@ -2033,6 +2041,7 @@ do
 		},
 		subEntry,
 		grindEntry,
+		restEntry,
 		(function()
 			-- TOGGLE "Auto Equip Best Weight": wears the best leg weight for your Main Train and switches when needed.
 			-- Uses the game's own remote: RemoteEvent:FireServer({ "EquipWeight_Request", n })  n = 1 for 100 LB, 2 for 1 TON ... (order of SPTS.LEGS), 0 = take it off
@@ -2076,8 +2085,7 @@ do
 			local ONE_HIT_RETRY = 1.10   -- after a one-hit death, try that area again at +10 % stat
 			local HP_MODES = { ["Body Toughness"] = true }   -- only BT areas hurt you
 			local atIdx, healing, diedChar = nil, false, nil
-			-- DEATH GRIND (Body Toughness, see spotStep): train at your spot until you die, REST_TIME seconds one spot lower, again.
-			local REST_TIME = 30
+			-- DEATH GRIND (Body Toughness, see spotStep): train at your spot until you die, Rest Time seconds one spot lower, again.
 			local grindDied, restUntil = false, 0
 			local spotTick = {}   -- spot index -> the biggest damage tick seen there (Death Grind OFF: when it is safe to go back)
 			local spotCF = nil   -- the exact spot you were sent to (the W / S tapping stays close to it)
@@ -2151,7 +2159,7 @@ do
 				end
 				if SPTS.belowMin then SPTS.belowMin, belowAnchor = nil, nil end
 
-				-- BODY TOUGHNESS: NO HEALING. You stay at your BT spot until you DIE. After you respawn you train REST_TIME seconds at
+				-- BODY TOUGHNESS: NO HEALING. You stay at your BT spot until you DIE. After you respawn you train Rest Time seconds at
 				-- the spot one lower (the "okay" one), then back to your spot. Repeat.
 				--   Your spot = the best one your BT is at (its "at" number: 100B area from 15M).
 				--   Died there in ONE hit (not a single tick survived, and not killed by a player) -> that spot is too strong for
@@ -2170,14 +2178,14 @@ do
 								SPTS.log("death", ("Died in one hit at %s - too strong for now, skipped until %s BT"):format(spotNow.name, SPTS.fmt(sa.have * ONE_HIT_RETRY)))
 							elseif spotNow then
 								SPTS.log("death", ("Died at %s%s - %ds at %s, then back"):format(spotNow.name,
-									byPlayer and (" (killed by " .. tostring(tag.Value) .. ")") or "", REST_TIME, list[math.max(atIdx - 1, 1)].name))
+									byPlayer and (" (killed by " .. tostring(tag.Value) .. ")") or "", math.floor(SPTS.restTime or 30), list[math.max(atIdx - 1, 1)].name))
 							end
 							grindDied = true
 						end
 						atIdx, healing, lastHealth, ticks = nil, false, nil, {}
 						return
 					end
-					if grindDied then grindDied, restUntil = false, os.clock() + REST_TIME end   -- respawned: the rest starts now
+					if grindDied then grindDied, restUntil = false, os.clock() + (SPTS.restTime or 30) end   -- respawned: the rest starts now
 					local resting = os.clock() < restUntil and tgt > 1
 					local want = resting and restIdx or tgt
 					local changed = want ~= atIdx
@@ -2364,7 +2372,7 @@ do
 			-- (you barely leave your spot) and press Space now and then to jump.
 			local WIGGLE_HOLD, JUMP_EVERY = 0.07, 0.6   -- seconds a W / S tap is held, seconds between jumps
 			-- spots where jumping glitches you: there it only taps W / S (Movement Speed), no Space
-			local NO_JUMP = { ["1B FS area"] = true, ["100B BT area"] = true, ["10T BT area"] = true }   -- (100B+ BT lava is tiny: jumping loses gains)
+			local NO_JUMP = { ["1B FS area"] = true, ["100B FS area"] = true, ["10T FS area"] = true, ["100B BT area"] = true, ["10T BT area"] = true }   -- (small areas: jumping loses gains)
 			local STEER = 1      -- studs: further than this in front of / behind the spot -> only the key that walks you back is tapped
 			local LEASH = 4      -- studs: further than this from the spot -> put back on the spot right away
 			local MOVE_VK = { W = 0x57, S = 0x53, Space = 0x20 }
@@ -2600,7 +2608,7 @@ do
 		nextRow,
 	}
 
-	local mainEntry, autoEntry = trainEntries[1], trainEntries[4]
+	local mainEntry, autoEntry = trainEntries[1], trainEntries[5]
 
 	------------------------------------------------------------------ QUEST page: Auto Quest
 	-- Reads the game's quest panels (PlayerGui.ScreenGui.<Panel>.MaxFrame1..20 -> QuestTxt / ProgTxt / RewardTxt) and trains
@@ -3547,6 +3555,13 @@ do
 	}
 	local TARGET_NAMES, TARGET_BY = {}, {}
 	for i, t in ipairs(TARGETS) do TARGET_NAMES[i] = t.name; TARGET_BY[t.name] = t end
+	-- UNDER THE MAP: these NPCs are fought UNDER_DEPTH studs straight below their old spot (you float there - Hunt holds you
+	-- in place every frame, so you never fall into the void). The others stay where they are.
+	local UNDER_DEPTH = 45
+	local UNDER = { Bully = true, Gangster = true, Crusher = true, Scarface = true, ["The Bolt"] = true, Primal = true }
+	for _, t in ipairs(TARGETS) do
+		if UNDER[t.name] and t.cf then t.cf, t.under = t.cf - Vector3.new(0, UNDER_DEPTH, 0), true end
+	end
 	local target = TARGETS[1]
 
 	-- MODES: one target, "Multiple" (your Priority 1-5 list) or "ALL" (every NPC, weakest first = the game's own set order)
@@ -3826,14 +3841,17 @@ do
 				local char = player.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				if not (hrp and hum and hum.Health > 0 and cache) then pulled = 0 return end
-				-- STAY ON THE CFRAME: their hits push you around, so you are put back on the target's spot every frame
+				if not (hrp and hum and hum.Health > 0) then pulled = 0 return end
+				-- STAY ON THE CFRAME (also FLOATING under the map): put back on the target's spot every frame, from the moment you
+				-- arrive - their hits push you around, and under the map gravity pulls you into the void.
 				-- (only the position: the way you face and the camera stay yours)
 				local off = hrp.Position - target.cf.Position
+				if target.under then hrp.AssemblyLinearVelocity = Vector3.zero end   -- no falling speed builds up
 				if off.Magnitude > 2 then
 					hrp.AssemblyLinearVelocity = Vector3.zero
 					hrp.CFrame = CFrame.new(target.cf.Position) * (hrp.CFrame - hrp.CFrame.Position)
 				end
+				if not cache then pulled = 0 return end
 				-- R fires wherever the game thinks your MOUSE points (it sends no position), so instead of moving the mouse the
 				-- Bullies are stacked ON THAT LINE: STACK_DIST studs from you, in the direction your mouse points.
 				local spot
