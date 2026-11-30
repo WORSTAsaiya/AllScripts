@@ -10069,23 +10069,31 @@ do
 	record.introPending = false
 	window.Visible = true   -- now it is safe to show the (fully transparent) window: the animation fades it in from nothing
 
-	-- GROW-OPEN: if the WORST key loader handed us its "Verified" card spot, start the window at that size
-	-- and grow into place, so the key card looks like it becomes the hub. Only happens for SPTS (the loader only sets this there).
+	-- GROW-OPEN: if the WORST key loader handed us its "Verified" card spot, the whole hub draws itself in at
+	-- that small size (taking the key card's place), and only AFTER the opening animation is finished does it
+	-- grow to full size. growFinish() below is called at the end of the opening animation. Only happens for SPTS.
+	local growPending, growFinalScale, growFinalPos = false, nil, nil
 	do
 		local of = (typeof(getgenv) == "function") and getgenv().WORST_OpenFrom
 		if type(of) == "table" and tonumber(of.w) and tonumber(of.w) > 0 then
-			local finalScale = uiScale.Scale
-			local finalPos = window.Position
-			local startScale = math.clamp(of.w / WINDOW_W, 0.02, finalScale)
+			growFinalScale = uiScale.Scale
+			growFinalPos = window.Position
+			local startScale = math.clamp(of.w / WINDOW_W, 0.02, growFinalScale)
 			local cx, cy = of.x + of.w / 2, of.y + of.h / 2   -- centre of the key card
 			uiScale.Scale = startScale
 			window.Position = UDim2.fromOffset(cx - WINDOW_W * startScale / 2, cy - WINDOW_H * startScale / 2)
+			growPending = true
 			getgenv().WORST_OpenFrom = nil
-			pcall(of.onReady)   -- tell the key loader to fade its card out now, as we grow in
-			local gi = TweenInfo.new(0.6, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-			TweenService:Create(uiScale, gi, { Scale = finalScale }):Play()
-			TweenService:Create(window, gi, { Position = finalPos }):Play()
+			pcall(of.onReady)   -- the small hub now takes the key card's place: tell the loader to fade its card out
 		end
+	end
+	-- called once the opening animation has finished: grows the small hub up to its full size
+	local function growFinish()
+		if not growPending then return end
+		growPending = false
+		local gi = TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		TweenService:Create(uiScale, gi, { Scale = growFinalScale }):Play()
+		TweenService:Create(window, gi, { Position = growFinalPos }):Play()
 	end
 
 	------------------------------------------------ the pen: a wipe mask (left -> right) used for strokes and for writing text
@@ -10320,6 +10328,7 @@ do
 		pcall(function() if panelRec then panelRec.val = FX.bg and FX.panelTrans or 0 end end)
 		for _, e in ipairs(rec) do if e.obj.Parent then pcall(put, e, 1) end end   -- exactly the original look
 		pcall(function() blocker:Destroy() end)
+		pcall(growFinish)   -- opening animation done at the small size: now grow to full (SPTS key-loader handoff only)
 		local okLoad, errLoad = pcall(Config.autoLoad)
 		if not okLoad then
 			warn("[WORST Hub] Couldn't load the saved configuration: " .. tostring(errLoad))
