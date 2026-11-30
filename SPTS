@@ -17,6 +17,7 @@
 -- Remove one: delete its line
 local SPECIAL_IDS = {
 	[1147205466] = true,
+	[1338290254] = true,
 }
 
 local Players = game:GetService("Players")
