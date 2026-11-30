@@ -36,6 +36,7 @@ SPTS.STATS = {
 	{ key = "JF", short = "JF", caption = "JUMP FORCE",     track = "JumpForce" },
 	{ key = "PP", short = "PP", caption = "PSYCHIC POWER",  track = "PsychicPower" },
 }
+do   -- (own do-block: keeps the main script under Luau's 200-local limit)
 local SPTS_SUFFIX = { K = 1e3, M = 1e6, B = 1e9, T = 1e12, Qa = 1e15, Qi = 1e18, Sx = 1e21,
 	Sp = 1e24, Oc = 1e27, No = 1e30, Dc = 1e33 }
 local SPTS_ORDER = { { 1e33, "Dc" }, { 1e30, "No" }, { 1e27, "Oc" }, { 1e24, "Sp" }, { 1e21, "Sx" }, { 1e18, "Qi" },
@@ -104,6 +105,7 @@ function SPTS.rep()
 	return t and t:match(":%s*(.+)$")
 end
 
+end
 ------------------------------------------------------------------ MAIN TRAIN ADVICE (read-only: it only READS your stats, it never changes the game)
 -- Leg weights, in the order of the game's weight menu (WeightFrame TxtBtn2..TxtBtn10).
 -- jf / ms = what the game asks for before you can wear it.  sure = how sure we are: "guess", "likely" or "sure".
@@ -156,7 +158,43 @@ SPTS.SPECIAL_SUB = {
 	["Body Chains"] = { "Fist Weight", "None" },
 	Psychic = { "Fist Weight", "None" },
 }
+-- EVERYONE ELSE uses the same Main Train list, but never holds two tools at once: no Fist Weight + Body Chains / Psychic,
+-- the chain is only a Main Train (Body Chains has no Sub Train), Psychic has no Sub Train.
+SPTS.NORMAL_SUB = {
+	["Fist Strength"] = { "Fist Strength", "Movement/Jump", "None" },
+	["Fist Weight"] = { "Fist Weight", "Movement/Jump", "None" },
+	["Body Toughness"] = { "Fist Strength", "Fist Weight", "Movement/Jump", "Psychic" },
+}
 if SPTS.SPECIAL then SPTS.SUB_FOR.Psychic = true end
+-- the Sub Train list of the Main Train shown now (nil = no Sub Train)
+function SPTS.subList() return (SPTS.SPECIAL and SPTS.SPECIAL_SUB or SPTS.NORMAL_SUB)[SPTS.mainShown] end
+-- HIDDEN UNTIL YOU HAVE THEM: Fist Weight / Body Chains only show when the tool is in your inventory AND your stat is
+-- enough to use it (Fist Weight: 250T FS, the chain: 25T BT). true / false, or nil while your stats can't be read yet.
+do   -- (own do-block: keeps the main script under Luau's 200-local limit)
+local function hasTool(name)
+	local bp, c = player:FindFirstChild("Backpack"), player.Character
+	return (bp and bp:FindFirstChild(name)) ~= nil or (c and c:FindFirstChild(name)) ~= nil
+end
+function SPTS.canUse(what)
+	local key = (what == "Fist Weight") and "FS" or "BT"
+	local have
+	for _, st in ipairs(SPTS.STATS) do
+		if st.key == key then local ok, v = pcall(SPTS.read, st) have = ok and v or nil end
+	end
+	if have == nil then return nil end
+	if what == "Fist Weight" then return hasTool("Fist Training2") and have >= SPTS.FIST_WEIGHTS[1] end
+	return hasTool("BTWeight") and have >= 25e12
+end
+end
+-- a list without what you can't use yet ("keep" stays in it: the one picked right now)
+function SPTS.usable(list, keep)
+	local out = {}
+	for _, o in ipairs(list) do
+		local gate = (o == "Fist Weight" and "Fist Weight") or (o == "Body Chains" and "Body Chains") or nil
+		if not gate or o == keep or SPTS.canUse(gate) ~= false then out[#out + 1] = o end
+	end
+	return out
+end
 SPTS.mainShown = "Movement Speed"   -- what the Main Train dropdown shows ([Special] names; the same as mainTrain for everyone else)
 SPTS.fistWeight = false   -- [Special] Main Train "Fist Weight": the dumbbell instead of the Fist tool
 SPTS.bodyChains = false   -- [Special] Main Train "Body Chains": always the best chain you can equip
@@ -166,7 +204,6 @@ SPTS.FIST_WEIGHTS = { 250e12, 30e15, 3e18, 300e18, 35e21, 3.5e24, 300e24 }
 SPTS.ROMAN = { "I", "II", "III", "IV", "V", "VI", "VII" }
 -- [Special]: works out the real training from the Main + Sub Train (Fist Weight's Sub Train can move you to Psychic / BT)
 function SPTS.applySpecial()
-	if not SPTS.SPECIAL then return end
 	local shown, sub = SPTS.mainShown, SPTS.subTrain
 	SPTS.fistWeight = shown == "Fist Weight"
 	SPTS.bodyChains = shown == "Body Chains" or (SPTS.fistWeight and sub == "Body Chains")
@@ -292,8 +329,8 @@ function SPTS.bestChain()
 	return best
 end
 function SPTS.chainActive(mode)
-	if SPTS.SPECIAL then
-		-- [Special] "Body Chains": the highest chain your BT is enough for (same rule as below), no chain under Chain 1
+	do
+		-- "Body Chains": the highest chain your BT is enough for (same rule as below), no chain under Chain 1
 		if not ((mode or SPTS.mainTrain) == "Body Toughness" and SPTS.bodyChains) then return false end
 		local best = SPTS.bestChain()
 		if best == 0 then return false end
@@ -640,6 +677,7 @@ local function setIconColor(ic, color)
 end
 
 -- shape icons (no font glyph needed): "egg" and "diamond"
+do   -- (own do-block: keeps the main script under Luau's 200-local limit)
 local function shapeIcon(parent, kind, cx, cy, color)
 	local f
 	if kind == "egg" then
@@ -652,6 +690,7 @@ local function shapeIcon(parent, kind, cx, cy, color)
 		corner(f, UDim.new(0, 3))
 	end
 	return f
+end
 end
 
 -- Round icon badge (circle) with glyph
@@ -670,6 +709,7 @@ local function badge(parent, key, glyph, cx, cy, d)
 end
 
 -- Draws a small check-mark shape at cx,cy.
+do   -- (own do-block: keeps the main script under Luau's 200-local limit)
 local function check(parent, cx, cy)
 	local c = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx, cy),
@@ -680,6 +720,7 @@ local function check(parent, cx, cy)
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "✓",
 		TextColor3 = Color3.new(1, 1, 1), TextSize = 17, Font = Enum.Font.GothamBold,
 	}, c)
+end
 end
 
 ------------------------------------------------------------------ ScreenGui
@@ -761,12 +802,14 @@ do
 end
 
 ------------------------------------------------------------------ Title bar
+do   -- (own do-block: keeps the main script under Luau's 200-local limit)
 local logo = label(window, "W", 56, 52, 78, Color3.new(1, 1, 1), Enum.Font.GothamBlack, Enum.TextXAlignment.Center)
 logo.Size = UDim2.fromOffset(90, 90)
 new("UIGradient", {
 	Color = ColorSequence.new(Color3.fromRGB(2, 2, 2), Color3.fromRGB(191, 191, 191)),
 	Rotation = 90,
 }, logo)
+end
 icon(window, "logo", "", 56, 52, 60) -- only shows if an image id is set
 
 label(window, 'WORST •<font color="rgb(170,170,170)">Super Power Training Sim</font>', 108, 39, 33, C.text, Enum.Font.GothamBold)
@@ -1251,6 +1294,7 @@ setTab(DEFAULT_TAB, true)
 local foot = frame(window, 18, 764, 258, 84, Color3.fromRGB(8, 8, 8), 0.3)
 corner(foot, UDim.new(0, 20))
 ashStroke(stroke(foot, Color3.new(1, 1, 1), 2.5, 0.1))
+do   -- (own do-block: keeps the main script under Luau's 200-local limit)
 local avatar = new("ImageLabel", {
 	Position = UDim2.fromOffset(14, 18), Size = UDim2.fromOffset(48, 48),
 	BackgroundColor3 = Color3.fromRGB(174, 174, 174), BorderSizePixel = 0, Image = "",
@@ -1336,6 +1380,7 @@ task.spawn(function()
 		task.wait(1)
 	end
 end)
+end
 
 ------------------------------------------------------------------ CONTROLS (button / toggle / slider / dropdown / input / keybind)
 --[[
@@ -2064,7 +2109,7 @@ local TAB_SCRIPTS = {
 -- Row types: toggle, button (run), dropdown, slider, input, info. A tab can also have pages: { pages = { { name = "Page", entries = { ... } } } }
 -- TRAIN tab: two pages. "Train" (Main Train, Auto Train, advice rows) and "Quest" (Auto Quest).
 do
-	local MODES = SPTS.SPECIAL and SPTS.SPECIAL_MODES or { "Movement Speed", "Jump Power", "Fist", "Body Toughness", "Psychic" }
+	local MODES = table.clone(SPTS.SPECIAL_MODES)   -- (edited in place: Fist Weight / Body Chains only once you can use them)
 	local bestRow = { type = "info", name = "Best Right Now", icon = GAME_ICONS.bt, noSave = true, desc = "Reading your stats..." }
 	local nextRow = { type = "info", name = "Next Unlock", icon = GAME_ICONS.rank, noSave = true, desc = "" }
 
@@ -2084,10 +2129,14 @@ do
 	}
 	-- gives the Sub Train dropdown the options of this Main Train (an option that isn't there anymore -> the first one)
 	local function updateSubOptions(main)
-		local want = SPTS.SPECIAL and SPTS.SPECIAL_SUB[SPTS.mainShown] or SPTS.SUB_BY_MAIN[main]
-		if not want then return end
+		local want = SPTS.subList()
+		if not want then
+			-- no Sub Train for this Main Train (e.g. Body Chains for everyone else): nothing extra is done
+			if SPTS.SUB_FOR[SPTS.mainTrain] then SPTS.subTrain = "None" end
+			return
+		end
 		table.clear(subOpts)
-		for _, o in ipairs(want) do subOpts[#subOpts + 1] = o end
+		for _, o in ipairs(SPTS.usable(want, SPTS.subTrain)) do subOpts[#subOpts + 1] = o end
 		local pickOpt = table.find(subOpts, SPTS.subTrain) and SPTS.subTrain or subOpts[1]
 		-- Main Train Fist (picked by you OR by Auto Quest) -> Sub Train becomes Movement/Jump by itself
 		-- (not while a saved configuration is loading: then your saved Sub Train is kept)
@@ -2165,21 +2214,46 @@ do
 		slideRow(subEntry, show, animate)
 		slideRow(grindEntry, SPTS.mainTrain == "Body Toughness", animate)
 		slideRow(restEntry, SPTS.mainTrain == "Body Toughness", animate)
-		slideRow(chainEntry, not SPTS.SPECIAL and SPTS.mainTrain == "Body Toughness" and SPTS.subTrain == "Chain", animate)
+		slideRow(chainEntry, false, animate)   -- (the chain is picked by itself now: Main Train "Body Chains")
 	end
 	SPTS.onSubChanged = function()
-		slideRow(chainEntry, not SPTS.SPECIAL and SPTS.mainTrain == "Body Toughness" and SPTS.subTrain == "Chain", true)
-		if SPTS.SPECIAL then   -- (Fist Weight's Sub Train can move you to the BT area or away from it)
-			slideRow(grindEntry, SPTS.mainTrain == "Body Toughness", true)
-			slideRow(restEntry, SPTS.mainTrain == "Body Toughness", true)
+		slideRow(chainEntry, false, true)
+		-- (Fist Weight's Sub Train can move you to the BT area or away from it)
+		slideRow(grindEntry, SPTS.mainTrain == "Body Toughness", true)
+		slideRow(restEntry, SPTS.mainTrain == "Body Toughness", true)
+	end
+	-- every few seconds: Fist Weight / Body Chains appear in the lists once you can use them (the picked ones stay)
+	local function refreshLists()
+		local m = SPTS.usable(SPTS.SPECIAL_MODES, SPTS.mainShown)
+		local same = #m == #MODES
+		if same then for i, o in ipairs(m) do if MODES[i] ~= o then same = false break end end end
+		if not same then
+			table.clear(MODES)
+			for _, o in ipairs(m) do MODES[#MODES + 1] = o end
+		end
+		local want = SPTS.subList()
+		if want then
+			local sl = SPTS.usable(want, SPTS.subTrain)
+			local sameS = #sl == #subOpts
+			if sameS then for i, o in ipairs(sl) do if subOpts[i] ~= o then sameS = false break end end end
+			if not sameS then
+				table.clear(subOpts)
+				for _, o in ipairs(sl) do subOpts[#subOpts + 1] = o end
+			end
 		end
 	end
+	task.spawn(function()
+		while alive do
+			pcall(refreshLists)
+			task.wait(3)
+		end
+	end)
 
 	-- writes the advice into the two rows (their description line)
 	local function refresh()
 		if subShown == nil and subEntry._row then   -- first run: no animation
 			updateSubOptions(SPTS.mainTrain)
-			showSub(SPTS.SUB_FOR[SPTS.mainTrain] == true, false)
+			showSub(SPTS.subList() ~= nil, false)
 		end
 		if not (bestRow._desc and nextRow._desc) then return end   -- rows not built yet
 		local mode = SPTS.mainTrain
@@ -2209,21 +2283,17 @@ do
 			type = "dropdown", name = "Main Train", icon = GAME_ICONS.arm, options = MODES, default = "Movement Speed", width = 240,
 			desc = "Where you train. Auto Train follows it (Auto Quest can take over).",
 			callback = function(opt)
-				if SPTS.SPECIAL then
-					-- [Special] name -> the real training (+ Fist Weight / Body Chains)
-					if opt == "Fist" then opt = "Fist Strength" end   -- (an old saved "Fist")
-					SPTS.mainShown = SPTS.SPECIAL_MAIN[opt] and opt or "Movement Speed"
-					SPTS.mainTrain = SPTS.SPECIAL_MAIN[SPTS.mainShown]   -- (the Sub Train can still change it, see applySpecial)
-					SPTS.fistWeight = SPTS.mainShown == "Fist Weight"
-					SPTS.chainSent = nil
-					SPTS.spotCap["Body Toughness"] = nil
-				else
-					SPTS.mainTrain, SPTS.mainShown = opt, opt
-				end
+				-- the shown name -> the real training (+ Fist Weight / Body Chains)
+				if opt == "Fist" then opt = "Fist Strength" end   -- (an old saved "Fist")
+				SPTS.mainShown = SPTS.SPECIAL_MAIN[opt] and opt or "Movement Speed"
+				SPTS.mainTrain = SPTS.SPECIAL_MAIN[SPTS.mainShown]   -- (the Sub Train can still change it, see applySpecial)
+				SPTS.fistWeight = SPTS.mainShown == "Fist Weight"
+				SPTS.chainSent = nil
+				SPTS.spotCap["Body Toughness"] = nil
 				SPTS.wakeEquip = true
 				updateSubOptions(SPTS.mainTrain)
 				SPTS.applySpecial()
-				showSub(SPTS.SUB_FOR[SPTS.mainTrain] == true, true)
+				showSub(SPTS.subList() ~= nil, true)
 				refresh()
 			end,
 		},
@@ -2588,10 +2658,16 @@ do
 				if not (SPTS.fistWeight or SPTS.subTrain == "Fist Weight") then return nil end
 				if mode == "Fist" then return SPTS.fistWeight and { weight = n } or nil end
 				if mode == "Body Toughness" then
-					if SPTS.bodyChains and SPTS.chainActive(mode) then return { weight = n, partner = CHAIN_TOOL, chain = SPTS.chain } end
+					if SPTS.bodyChains and SPTS.chainActive(mode) then
+						if not SPTS.SPECIAL then return nil end   -- (two tools at once: Special only)
+						return { weight = n, partner = CHAIN_TOOL, chain = SPTS.chain }
+					end
 					return { weight = n }
 				end
-				if mode == "Psychic" then return { weight = n, partner = MED_TOOL } end
+				if mode == "Psychic" then
+					if not SPTS.SPECIAL then return nil end   -- (two tools at once: Special only)
+					return { weight = n, partner = MED_TOOL }
+				end
 				return nil
 			end
 			task.spawn(function()
@@ -2734,7 +2810,7 @@ do
 			end
 			local function holdTool(mode)
 				-- DUMBBELL: when the dumbbell is wanted, the dumbbell keeper (below) does the hands
-				local dw = SPTS.SPECIAL and dumbbellWant(mode) or nil
+				local dw = dumbbellWant(mode)
 				dualWant = dw
 				if dw then
 					wasDual, lastKey, SPTS.chainSent = true, nil, nil
@@ -3155,14 +3231,14 @@ do
 
 	-- switches Main Train / Sub Train (the dropdowns show it too)
 	local function setMainTrain(opt)
-		if SPTS.SPECIAL and opt == "Fist" then opt = "Fist Strength" end   -- ([Special] calls it Fist Strength)
+		if opt == "Fist" then opt = "Fist Strength" end   -- (the Main Train list calls it Fist Strength)
 		if SPTS.mainShown == opt then return end
 		if mainEntry._refresh then mainEntry._refresh(opt) end
 		mainEntry.callback(opt)
 	end
 	local function setSubTrain(opt)
 		-- ([Special] Body Toughness has no "Fist + Move/Jump": Movement/Jump instead)
-		if SPTS.SPECIAL and opt == SPTS.FIST_MOVE then opt = SPTS.MOVE_SUB end
+		if opt == SPTS.FIST_MOVE then opt = SPTS.MOVE_SUB end
 		if not opt or SPTS.subTrain == opt then return end
 		if subEntry._refresh then subEntry._refresh(opt) end
 		subEntry.callback(opt)
@@ -4761,6 +4837,9 @@ do
 			end)
 		end,
 	}
+	-- (the packs code sits in its own do-block so its locals don't count towards Luau's 200-local limit; these are shared)
+	local shards, hideScreens, packRow, amountRow, packToggle
+	do
 	-------------------------------------------------- AUTO OPEN PACKS (Mystery Merchant at the Shard Collector)
 	-- One open = RemoteEvent:FireServer({ "Craft_Request", { craftID = "<pack number>", MultipleRoll = 1 / 3 / 9, Type = "Set" } })
 	-- Works from anywhere. Your shards come from the game's own message: Inv_Handler -> ItemUpdated -> { itemID = "Shard", amount = n }
@@ -4792,7 +4871,7 @@ do
 		for i, n in ipairs(AMOUNT_N) do AMOUNTS[i] = amountLabel(n) end
 	end
 	fillAmounts()
-	local shards = nil           -- nil = not known yet
+	shards = nil                 -- nil = not known yet
 	local packOn, packRun = false, 0
 	local waitingResult = nil    -- text of the open that is waiting for its result (for the Logs)
 
@@ -4826,7 +4905,7 @@ do
 	-- HIDE PACK SCREENS: after a roll the game opens the Mystery Merchant (ScreenGui.CraftFrame) and the roll result
 	-- (ScreenGui.Claim_Item_Frame). For HIDE_FOR seconds after each open the hub closes them again (only after its own opens).
 	local HIDE_FOR = 8
-	local hideScreens = true
+	hideScreens = true
 	local hideUntil = 0
 	local function hidePackScreens()
 		hideUntil = os.clock() + HIDE_FOR
@@ -4855,7 +4934,6 @@ do
 		return true
 	end
 
-	local packRow, amountRow, packToggle
 	local function packDesc()
 		local need = pickPack.cost * pickAmount
 		if shards == nil then return ("Shards: unknown yet (learned on your next kill / open)  ·  x%d needs %s"):format(pickAmount, SPTS.fmt(need)) end
@@ -4925,6 +5003,7 @@ do
 		end
 	end)
 
+	end   -- (packs)
 	-------------------------------------------------- KILL page: Target (+ Multiple / ALL), priority rows, details
 	local TARGET_OPTIONS = table.clone(TARGET_NAMES)
 	table.insert(TARGET_OPTIONS, 1, "Strongest")   -- (above Bully)
@@ -5125,6 +5204,8 @@ do
 		end
 	end)
 
+	local collClaimRow   -- (the Collectibles code below sits in its own do-block, like the packs)
+	do
 	-------------------------------------------------- COLLECTIBLES page: owned / total, read from the game's Collection + Hunt Index screens
 	-- PlayerGui.ScreenGui.MenuFrame.CollectionFrame.Container_SF.<Wing|Aura|Armor>_Frame.Container.<n>: owned = its "?" (Hide_Img) is hidden
 	-- PlayerGui.ScreenGui.MenuFrame.IndexFrame.Container_SF.<NPC>: Header_Txt like "Crusher (0/5)"
@@ -5295,7 +5376,7 @@ do
 			end
 		end
 	end
-	local collClaimRow = {
+	collClaimRow = {
 		-- TOGGLE "Auto Claim Collection": claims Collection + Hunt Index rewards as soon as they can be claimed
 		type = "toggle", name = "Auto Claim Collection", icon = "🎁", default = true,
 		desc = "Claims every Collection reward and completed Hunt Index set as soon as it can be claimed (checked every 5 s).",
@@ -5308,6 +5389,7 @@ do
 		end
 	end)
 
+	end   -- (collectibles)
 	SPTS.ui = SPTS.ui or {}
 	SPTS.ui.bully = entry
 	-- lets Auto Quest point Auto Kill at a target ("Bully" for Defeat City Bully)
@@ -8630,7 +8712,11 @@ do
 		end
 	end)
 end
------------------------------------------------------------------- Drag + Resize
+------------------------------------------------------------------ Drag + Resize (+ Mini Ui bubble)
+-- (all of this sits inside one do-block so its ~40 locals don't count towards Luau's 200-local limit of the main script;
+--  only these 5 are shared with the code below it)
+local tw, minimize, restore, minimized, mode
+do
 local MIN_SCALE, MAX_SCALE = 0.3, 1.6
 
 -- Returns the screen size.
@@ -8689,7 +8775,7 @@ local grip = new("TextLabel", {
 	TextYAlignment = Enum.TextYAlignment.Bottom, Font = Enum.Font.GothamBold,
 }, window)
 
-local mode, startMouse, startPos, startScale
+local startMouse, startPos, startScale   -- (mode is declared above the do-block)
 
 for _, area in ipairs(dragAreas) do
 	area.InputBegan:Connect(function(input)
@@ -8754,7 +8840,7 @@ connect(UserInputService.InputEnded, function(input)
 end)
 
 ------------------------------------------------------------------ MINIMIZE (— button / keybind -> small "A" circle)
-local function tw(obj, props, time, style, dir)
+tw = function(obj, props, time, style, dir)
 	local t = TweenService:Create(obj, TweenInfo.new(time or 0.3, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
 	t:Play()
 	return t
@@ -8828,7 +8914,8 @@ do
 	end)
 end
 
-local minimized, animating = false, false
+minimized = false
+local animating = false
 local savedPos, savedScale
 local scrollKeep = {}   -- scroll positions of every page, kept while minimized
 local bubblePos
@@ -8840,7 +8927,7 @@ local function clampBubble(x, y)
 end
 
 -- Minimizes the hub into the small bubble.
-local function minimize()
+minimize = function()
 	if minimized or animating or not alive then return end
 	animating = true
 	mode = nil
@@ -8872,7 +8959,7 @@ local function minimize()
 end
 
 -- Restores the hub from the small bubble.
-local function restore()
+restore = function()
 	if not minimized or animating or not alive then return end
 	animating = true
 
@@ -8939,6 +9026,7 @@ connect(UserInputService.InputEnded, function(input)
 		if not bMoved then task.spawn(restore) end
 	end
 end)
+end   -- (Drag + Resize + Mini Ui bubble)
 ------------------------------------------------------------------ OPENING ANIMATION (drawn border -> background fades in -> drawn tabs and pages)
 -- Nothing is visible when the script runs. Then:
 --   1. a small arc appears in each of the 4 corners, and lines grow out of every corner along the edges until they meet in the middle of each edge (the box)
