@@ -20,7 +20,9 @@ local SPECIAL_IDS = {
 	[12016716808] = true, -- Test Account
 	[1147205466] = true, -- Elmo
 	[1338290254] = true, -- SUKONTEE19
-	[12093140181] = true, -- Main Account
+	[12093140181] = true, -- Main Account WORST_URON
+	[12092539693] = true, -- thenewasaiya
+	
 }
 
 local Players = game:GetService("Players")
@@ -5659,6 +5661,22 @@ do
 		callback = function(v) SPTS.respawnWait = math.max(tonumber(v) or RESPAWN, 15) end,
 	}
 	local killInfo = { type = "info", name = "Kill Details", icon = "📊", noSave = true, desc = "No kills yet this session." }
+	-- BUTTON "Reset Fear": forgets every "died here - back at X TP" (and every "too tough") so Hunt goes back to them now
+	local fearRow = {
+		type = "button", name = "Reset Fear", icon = "😨", btnText = "Reset", noSave = true,
+		desc = "Hunt avoids NPCs you died at until your Fist + Body grew 50%. This forgets that, so it goes back to them now.",
+		run = function()
+			local n = 0
+			for name, r in pairs(results) do
+				if type(r) == "table" and r.status == "no" then results[name] = nil n = n + 1 end
+			end
+			for name in pairs(tough) do tough[name] = nil n = n + 1 end
+			saveResults()
+			saveTough()
+			SPTS.log("hunt", ("Reset Fear: forgot %d NPC%s you died at / couldn't hurt - Hunt goes back to them now."):format(n, n == 1 and "" or "s"))
+			return true
+		end,
+	}
 	local allInfo = { type = "info", name = "What You Can Fight", icon = GAME_ICONS.sword, noSave = true, desc = "" }
 	task.spawn(function()
 		while alive do
@@ -5962,7 +5980,7 @@ do
 		showPrio(false, true)
 	end
 	TAB_SCRIPTS.Hunt = { pages = {
-		{ name = "Kill", entries = { targetRow, prioRows[1], prioRows[2], prioRows[3], prioRows[4], prioRows[5], entry, pullRow, respawnRow, killInfo, allInfo } },
+		{ name = "Kill", entries = { targetRow, prioRows[1], prioRows[2], prioRows[3], prioRows[4], prioRows[5], entry, pullRow, respawnRow, fearRow, killInfo, allInfo } },
 	} }
 	-- Trade + Collectibles live in the Shop tab now (built below)
 	SPTS._shopTrade = { packRow, amountRow, packToggle, hideRow, tradeInfo }
