@@ -5855,11 +5855,33 @@ do
 	-- SLIDER "Respawn Wait": seconds you train after clearing a target before going back to it (every mode), 15 s - 5 min, steps of 5 s
 	local pullRow = {
 		-- TOGGLE "Pull enemies": pull the NPCs to you and hold them (OFF = punch them where they stand)
-		-- (noSave: always starts OFF - a saved config never turns it on by itself)
-		type = "toggle", name = "Pull enemies", icon = "🧲", default = false, noSave = true,
-		desc = "RISKY - may get you banned. ON: pulls the NPCs to you and holds them there. OFF: punches them where they stand. Always starts OFF.",
-		callback = function(v) SPTS.pullEnemies = v == true and not SPTS.newServer() end,
+		-- SAVED, but a saved ON only comes back for Special users on servers older than 1.17 (the hub waits max 20 s
+		-- for the version). Anyone else, v1.17+ or an unknown version -> it's switched back OFF.
+		type = "toggle", name = "Pull enemies", icon = "🧲", default = false,
+		desc = "RISKY - may get you banned. ON: pulls the NPCs to you and holds them there. OFF: punches them where they stand.",
+		callback = function(v)
+			if v == true and Config.applying then
+				SPTS.pullEnemies = false
+				task.spawn(function()
+					local t0 = os.clock()
+					while alive and not (SPTS.serverVersion and SPTS.serverVersion()) and os.clock() - t0 < 20 do task.wait(0.5) end
+					local ver = SPTS.serverVersion and SPTS.serverVersion()
+					local row = SPTS.pullRow
+					if not (row and row._get and row._get()) then return end   -- (switched off in the meantime)
+					if SPTS.SPECIAL and ver and not SPTS.newServer() then
+						SPTS.pullEnemies = true
+						SPTS.log("hunt", ("Pull enemies is back ON (saved; this server is v%s)."):format(ver))
+					else
+						SPTS.log("hunt", "Pull enemies stayed OFF (a saved Pull only comes back for Special users on servers older than 1.17).")
+						if row._setUI then row._setUI(false) end
+					end
+				end)
+				return
+			end
+			SPTS.pullEnemies = v == true and not SPTS.newServer()
+		end,
 	}
+	SPTS.pullRow = pullRow
 	-- NO PULL ON v1.17+ SERVERS: the row is hidden and Pull is switched off (it's the main ban suspect on the new servers).
 	-- On older servers (1.16, 1.15 ...) the row is there as before.
 	SPTS.huntEntry = entry   -- (for the v1.17 failsafe in Auto Kill)
@@ -9763,9 +9785,14 @@ function Config.collect()
 	return data
 end
 
--- Saves the configuration (config.json).
+-- PER ACCOUNT: every Roblox account has its own saved configuration, config_<UserId>.json
+-- (so accounts on the same device never load each other's toggles). A new account starts fresh (defaults).
+-- The old shared config.json is not used anymore. Named configurations (Configuration List) stay shared.
+Config.FILE = "config_" .. tostring(player.UserId) .. ".json"
+
+-- Saves the configuration (config_<UserId>.json).
 function Config.save(silent)
-	Store.write("config.json", HttpService:JSONEncode(Config.collect()))
+	Store.write(Config.FILE, HttpService:JSONEncode(Config.collect()))
 	if not silent then print("[WORST Hub] Configuration saved.") end
 end
 
@@ -9923,7 +9950,7 @@ end
 -- Loads the saved configuration at start.
 function Config.autoLoad()
 	local autoOn = true   -- Auto Save is always on at execute
-	local raw = autoOn and Store.read("config.json")
+	local raw = autoOn and Store.read(Config.FILE)   -- (this account's own file)
 	if raw then
 		local ok, data = pcall(function() return HttpService:JSONDecode(raw) end)
 		if ok and type(data) == "table" then
