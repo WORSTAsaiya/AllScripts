@@ -22,7 +22,6 @@ local SPECIAL_IDS = {
 	[1338290254] = true, -- SUKONTEE19
 	[12093140181] = true, -- Main Account WORST_URON
 	[12092539693] = true, -- thenewasaiya
-	[5492444354] = true, -- Alex
 }
 
 local Players = game:GetService("Players")
@@ -162,7 +161,8 @@ SPTS.SPECIAL_SUB = {
 	["Fist Weight"] = { "Fist Weight", "Psychic", "Body Chains", "Movement/Jump", "None" },   -- (Fist Weight grey: it's already the Main Train)
 	["Body Toughness"] = { "Fist Strength", "Fist Weight", "Movement/Jump", "Psychic" },
 	["Body Chains"] = { "Fist Weight", "None" },
-	Psychic = { "Fist Weight", "None" },
+	-- Body Toughness: only under 1M Psychic Power (no Psychic area yet) -> the BT area (Death Grind / Rest Time too), meditating there
+	Psychic = { "Fist Weight", "None", "Body Toughness" },   -- ("None" before it: picking Psychic never lands on it by itself)
 }
 -- EVERYONE ELSE uses the same Main Train list, but never holds two tools at once: no Fist Weight + Body Chains / Psychic,
 -- the chain is only a Main Train (Body Chains has no Sub Train), Psychic has no Sub Train.
@@ -194,11 +194,22 @@ end
 SPTS.hasTool = hasTool   -- (true when that tool is in your backpack or hand)
 end
 -- a list without what you can't use yet ("keep" stays in it: the one picked right now)
+-- true when your Psychic Power is under 1M (no Psychic area yet)
+function SPTS.psyUnder1M()
+	for _, st in ipairs(SPTS.STATS or {}) do
+		if st.key == "PP" then local ok, v = pcall(SPTS.read, st) if ok and tonumber(v) then return v < 1e6 end end
+	end
+	return false
+end
 function SPTS.usable(list, keep)
 	local out = {}
 	for _, o in ipairs(list) do
 		local gate = (o == "Fist Weight" and "Fist Weight") or (o == "Body Chains" and "Body Chains") or nil
-		if not gate or o == keep or SPTS.canUse(gate) ~= false then out[#out + 1] = o end
+		-- (Psychic's "Body Toughness" Sub Train: only under 1M Psychic Power)
+		local psyBT = list == SPTS.SPECIAL_SUB.Psychic and o == "Body Toughness"
+		if psyBT then
+			if o == keep or SPTS.psyUnder1M() then out[#out + 1] = o end
+		elseif not gate or o == keep or SPTS.canUse(gate) ~= false then out[#out + 1] = o end
 	end
 	return out
 end
@@ -214,7 +225,11 @@ function SPTS.applySpecial()
 	local shown, sub = SPTS.mainShown, SPTS.subTrain
 	SPTS.fistWeight = shown == "Fist Weight"
 	SPTS.bodyChains = shown == "Body Chains" or (SPTS.fistWeight and sub == "Body Chains")
-	if SPTS.fistWeight and sub == "Psychic" then
+	if shown == "Psychic" and sub == "Body Toughness" then
+		-- Psychic + Body Toughness (under 1M PP): you meditate IN the BT area - so it trains like Body Toughness
+		-- (the BT spots, Death Grind, Rest Time), with the Meditate tool in your hand
+		SPTS.mainTrain = "Body Toughness"
+	elseif SPTS.fistWeight and sub == "Psychic" then
 		SPTS.mainTrain = "Psychic"
 	elseif SPTS.fistWeight and sub == "Body Chains" then
 		SPTS.mainTrain = "Body Toughness"
@@ -1163,8 +1178,10 @@ local navItems = {
 	{ "Settings",   "settings",   "⚙", 640 },   -- next tab = previous y + 63
 }
 -- the SHOP and HUNT tabs are for Special users only (SPECIAL_IDS at the top). Everyone else: no such tabs, the tabs under them move up.
-if not SPTS.SPECIAL then
-	for _, name in ipairs({ "Shop", "Hunt" }) do
+-- The PLAYERS tab is gone for everyone: for Special users it's the "Players" page inside the Hunt tab.
+do
+	local gone = SPTS.SPECIAL and { "Players" } or { "Shop", "Hunt", "Players" }
+	for _, name in ipairs(gone) do
 		for i, item in ipairs(navItems) do
 			if item[1] == name then
 				table.remove(navItems, i)
@@ -1667,22 +1684,48 @@ loadstring(game:HttpGet(%q))()
 		return true
 	end
 
-	-- the public servers of this game: { { id, playing, maxPlayers }, ... } (up to 5 pages of 100)
+	-- the public servers of this game: { { id, playing, maxPlayers }, ... }
+	-- Roblox's server list blocks you for a while after many requests (lots of hops in a row), so:
+	--   * only 2 pages (200 servers) are read, not 5
+	--   * the list is kept in WORST - SPTS/server_cache.json for 3 minutes and reused by the next hops
+	--   * game:HttpGet first, then the executor's request() (some executors only let one of them reach roblox.com)
+	local lastListError = nil
+	local function getUrl(url)
+		local ok, body = pcall(function() return game:HttpGet(url) end)
+		if ok and type(body) == "string" and body ~= "" then return body end
+		lastListError = tostring(body)
+		local req = (syn and syn.request) or http_request or request or (http and http.request) or (fluxus and fluxus.request)
+		if req then
+			local ok2, res = pcall(req, { Url = url, Method = "GET" })
+			if ok2 and type(res) == "table" then
+				if tonumber(res.StatusCode) == 200 and res.Body then return res.Body end
+				lastListError = "HTTP " .. tostring(res.StatusCode) .. (tonumber(res.StatusCode) == 429 and " (too many requests - Roblox blocks it for a few minutes)" or "")
+			end
+		end
+		return nil
+	end
+	local CACHE_FILE, CACHE_KEEP = "server_cache.json", 180
 	local function serverList()
+		-- a fresh saved list (from this or the last server) first
+		local okC, cached = pcall(function()
+			local raw = Store.read(CACHE_FILE)
+			local d = raw and HttpService:JSONDecode(raw)
+			if type(d) == "table" and type(d.list) == "table" and os.time() - (tonumber(d.at) or 0) < CACHE_KEEP then return d.list end
+		end)
+		if okC and cached and #cached > 0 then return cached end
 		local out, cursor = {}, ""
-		for _ = 1, 5 do
+		for _ = 1, 2 do
 			local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s"):format(
 				game.PlaceId, cursor ~= "" and ("&cursor=" .. cursor) or "")
-			-- (Roblox often answers "too many requests" for a few seconds - right after a hop for example. That made
-			-- Hop Now fail in the next server. Each page is now tried up to 4 times, waiting 2 / 4 / 6 s in between.)
 			local data
-			for try = 1, 4 do
-				local ok, body = pcall(function() return game:HttpGet(url) end)
-				if ok then
+			for try = 1, 3 do
+				local body = getUrl(url)
+				if body then
 					local okJ, d = pcall(function() return HttpService:JSONDecode(body) end)
 					if okJ and type(d) == "table" and type(d.data) == "table" then data = d break end
+					lastListError = "Roblox answered without a list"
 				end
-				if try < 4 then task.wait(try * 2) end
+				if try < 3 then task.wait(try * 2) end
 			end
 			if not data then break end
 			for _, sv in ipairs(data.data) do
@@ -1693,6 +1736,7 @@ loadstring(game:HttpGet(%q))()
 			cursor = data.nextPageCursor
 			if not cursor or cursor == "" then break end
 		end
+		if #out > 0 then pcall(Store.write, CACHE_FILE, HttpService:JSONEncode({ at = os.time(), list = out })) end
 		return out
 	end
 
@@ -1712,8 +1756,17 @@ loadstring(game:HttpGet(%q))()
 			return a.playing < b.playing
 		end)
 		if #good == 0 then
+			if #list == 0 then
+				-- no server list (Roblox blocks it for a while after many hops): Roblox picks a server itself
+				SPTS.log("info", ("Server list unavailable (%s) - letting Roblox pick a server"):format(tostring(lastListError or "?")))
+				if autoExec then queueSelf() end
+				pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+				task.wait(10)
+				hopping = false
+				return false, "couldn't get the server list, and Roblox's own pick didn't go through"
+			end
 			hopping = false
-			return false, (#list == 0) and "couldn't get the server list" or "no other server found (recent ones are skipped)"
+			return false, "no other server found (recent ones are skipped)"
 		end
 		if autoExec then queueSelf() end
 		for i = 1, math.min(#good, 5) do   -- if a teleport fails, the next closest one is tried
@@ -2304,6 +2357,8 @@ do
 		-- grey (can't be picked) when it is already the Main Train
 		isDisabled = function(opt) return (SPTS.mainTrain == "Fist" and opt == "Fist Strength" and not SPTS.fistWeight) or opt == SPTS.mainShown end,
 		callback = function(opt)
+			-- picked BY YOU (not by Auto Quest): Auto Quest keeps your Sub Train as long as its Main Train stays this one
+			if not SPTS.questSettingSub and not Config.applying then SPTS.subManual = { main = SPTS.mainShown, sub = opt } end
 			SPTS.subTrain = opt; SPTS.wakeEquip = true
 			SPTS.applySpecial()
 			SPTS.spotCap["Body Toughness"] = nil
@@ -2949,7 +3004,8 @@ do
 			-- (If a press ever takes the tool off instead, the next check sees an empty hand and presses again.)
 			-- with a Sub Train (Main = Body Toughness / Fist) the Sub Train picks the tool
 			local SUB_KEY = { ["Fist Strength"] = Enum.KeyCode.One, ["Fist + Move/Jump"] = Enum.KeyCode.One, Psychic = Enum.KeyCode.Three,
-				["Fist Weight"] = Enum.KeyCode.One }   -- (Fist Weight with no dumbbell yet = the normal Fist)
+				["Fist Weight"] = Enum.KeyCode.One,
+				["Body Toughness"] = Enum.KeyCode.Three }   -- (Psychic main + Body Toughness sub: meditating in the BT area)   -- (Fist Weight with no dumbbell yet = the normal Fist)
 			local function keyFor(mode)
 				if SPTS.belowMin == mode then
 					if mode == "Body Toughness" then return Enum.KeyCode.Two, false end   -- push-ups until 100 BT
@@ -2957,7 +3013,7 @@ do
 				end
 				if SPTS.SUB_FOR[mode] and mode ~= "Psychic" then   -- (Psychic's Sub Train is only the dumbbell, see DUMBBELL)
 					local k = SUB_KEY[SPTS.subTrain]
-					if k then return k, SPTS.subTrain == "Psychic" end
+					if k then return k, (SPTS.subTrain == "Psychic" or SPTS.subTrain == "Body Toughness") end
 				end
 				return TOOL_KEY[mode], mode == "Psychic"
 			end
@@ -3605,7 +3661,9 @@ do
 		if opt == SPTS.FIST_MOVE then opt = SPTS.MOVE_SUB end
 		if not opt or SPTS.subTrain == opt then return end
 		if subEntry._refresh then subEntry._refresh(opt) end
-		subEntry.callback(opt)
+		SPTS.questSettingSub = true
+		pcall(subEntry.callback, opt)
+		SPTS.questSettingSub = false
 	end
 
 	-- QUESTS TAKE PRIORITY over your own Train choice. While a quest is being trained your Main / Sub Train are kept aside
@@ -3632,7 +3690,14 @@ do
 		if SPTS.SPECIAL and (pick.mode == "Psychic" or pick.mode == "Body Toughness") then
 			local hasDumbbell = (sptsStat("FS") or 0) >= SPTS.FIST_WEIGHTS[1]
 			if pick.mode == "Psychic" then
-				return "Psychic", hasDumbbell and "Fist Weight" or "None"
+				if hasDumbbell then return "Psychic", "Fist Weight" end
+				-- under 1M PP: meditate in the BT area when a Body Toughness quest is open too, or when you picked that yourself
+				if SPTS.psyUnder1M() then
+					local btOpen = false
+					for _, q in ipairs(list) do if not q.done and q.mode == "Body Toughness" and q.cur then btOpen = true end end
+					if btOpen or (SPTS.mainShown == "Psychic" and SPTS.subTrain == "Body Toughness") then return "Psychic", "Body Toughness" end
+				end
+				return "Psychic", "None"
 			end
 			if SPTS.bestChain() > 0 then
 				return "Body Chains", hasDumbbell and "Fist Weight" or "None"
@@ -3809,6 +3874,12 @@ do
 			local main, sub = questPlan(pick, list)
 			takeOver()
 			setMainTrain(main)
+			-- YOUR SUB TRAIN WINS: if you changed the Sub Train yourself, Auto Quest leaves it alone while its Main Train
+			-- stays the same. When the quest needs another Main Train, your pick is forgotten and the quest picks again.
+			local lock = SPTS.subManual
+			if lock then
+				if lock.main == SPTS.mainShown then sub = lock.sub else SPTS.subManual = nil end
+			end
 			setSubTrain(sub)
 			autoTrain(true)
 			setDesc(workRow, ("%s%s  %s  (%d%%)  ·  at %s%s"):format(questType == "All" and (pick.panel .. ": ") or "", pick.name, pick.prog,
@@ -5157,6 +5228,8 @@ do
 
 			task.spawn(function()
 				while on and alive and my == runId do
+					-- (Grind - Sacrifice / Victory - comes first: Auto Kill waits)
+					if SPTS.grindBusy then FX.Status.set("hunt", "Waiting - Grind (Sacrifice / Victory) comes first") task.wait(0.5) continue end
 					-- training while the Bullies respawn: Auto Train / Auto Quest run again, then it comes back
 					-- DIED HERE BEFORE (single target): don't go back until your Fist + Body grew 50 %. Train meanwhile.
 					if mode == "single" and locked(target.name) then
@@ -7797,6 +7870,167 @@ local function tweenX(obj, props, t, style, dir)
 		TweenInfo.new(t or 0.2, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
 	tw_:Play()
 	return tw_
+end
+
+-- PLAYERS -> a page of the Hunt tab (Special only; nobody else has the Hunt tab)
+if SPTS.SPECIAL and TAB_SCRIPTS.Hunt and TAB_SCRIPTS.Hunt.pages and TAB_SCRIPTS.Players then
+	table.insert(TAB_SCRIPTS.Hunt.pages, { name = "Players", entries = TAB_SCRIPTS.Players })
+end
+
+do
+-- GRIND (Hunt tab, "Grind" page - Special only): two of YOUR accounts farm kills on each other.
+--   Sacrifice: every minute it goes next to the picked player, uses R (Sphere Punch) on them once, then waits to get killed.
+--   Victory:   waits until the picked player turns Lawbreaker (or hits you), then Sphere Punches them until they're dead.
+-- Only WHILE it's actually doing something (going there + waiting to die / fighting) it comes first: Auto Train / Auto
+-- Quest / Auto Kill wait (SPTS.huntActive + SPTS.grindBusy). During the minute in between (the cooldown) they run as usual.
+if SPTS.SPECIAL and TAB_SCRIPTS.Hunt and TAB_SCRIPTS.Hunt.pages then
+	local VIM = game:GetService("VirtualInputManager")
+	local RS = game:GetService("ReplicatedStorage")
+	local SAC_EVERY = 60   -- seconds between two sacrifices
+	local pick, sacOn, vicOn, sacRun, vicRun = nil, false, false, 0, 0
+	local opts = { "(pick a player)" }
+	local function refreshOpts()
+		table.clear(opts)
+		for _, p in ipairs(Players:GetPlayers()) do if p ~= player then opts[#opts + 1] = p.Name end end
+		if #opts == 0 then opts[1] = "(nobody else here)" end
+	end
+	refreshOpts()
+	local function target() return pick and Players:FindFirstChild(pick) or nil end
+	local function partsOf(p)
+		local c = p and p.Character
+		return c and c:FindFirstChildOfClass("Humanoid"), c and c:FindFirstChild("HumanoidRootPart")
+	end
+	-- R = Sphere Punch: the hub sends what R sends (aimed at pos, no mouse needed). No remote -> presses R.
+	local function sphere(pos)
+		local rem = RS:FindFirstChild("RemoteEvent")
+		if rem then pcall(function() rem:FireServer({ "Skill_SpherePunch", pos }) end) return end
+		pcall(function()
+			VIM:SendKeyEvent(true, Enum.KeyCode.R, false, game)
+			task.wait(0.05)
+			VIM:SendKeyEvent(false, Enum.KeyCode.R, false, game)
+		end)
+	end
+	-- the picked player's status as the player list (top right) shows it: the label next to their name
+	local function statusOf(p)
+		local pg = player:FindFirstChildOfClass("PlayerGui")
+		if not (pg and p) then return nil end
+		for _, l in ipairs(pg:GetDescendants()) do
+			if l:IsA("TextLabel") and (l.Text == p.Name or l.Text == p.DisplayName) and l.Parent then
+				for _, sib in ipairs(l.Parent:GetChildren()) do
+					if sib ~= l and sib:IsA("TextLabel") and sib.Text ~= "" and sib.Text ~= l.Text then return sib.Text end
+				end
+			end
+		end
+		return nil
+	end
+	-- "busy" only while acting (not during the cooldown): then everything else waits
+	local acting = { sac = false, vic = false }
+	local function setActing(k, v)
+		local was = acting.sac or acting.vic
+		acting[k] = v and true or false
+		local now = acting.sac or acting.vic
+		SPTS.grindBusy = now
+		if now then SPTS.huntActive = true elseif was then SPTS.huntActive = false end
+	end
+	local info = { type = "info", name = "Grind Status", icon = "📊", noSave = true, desc = "Pick your other account, then turn one toggle on." }
+	local function say(t) if info._desc and info._desc.Text ~= t then info._desc.Text = t end end
+
+	local pickRow = {
+		type = "dropdown", name = "Grind Player", icon = "👤", options = opts, default = opts[1], width = 300, noSave = true,
+		desc = "Your other account (the one that gets killed / that kills you).",
+		onOpen = refreshOpts,
+		callback = function(o) pick = Players:FindFirstChild(o) and o or nil end,
+	}
+	local sacRow = {
+		type = "toggle", name = "Sacrifice", icon = "🩸", noSave = true,
+		desc = "Every minute: goes next to the Grind Player, uses R (Sphere Punch) on them once, then waits to get killed. In between, your other features keep running.",
+		callback = function(v)
+			sacOn = v == true
+			sacRun = sacRun + 1
+			if not sacOn then setActing("sac", false) say("Sacrifice off.") return end
+			local my = sacRun
+			task.spawn(function()
+				local nextAt = 0
+				while sacOn and alive and my == sacRun do
+					setActing("sac", false)   -- (cooldown / waiting: everything else runs)
+					local t = target()
+					local hum, hrp = partsOf(player)
+					local th, thrp = partsOf(t)
+					if not t then say("Pick the Grind Player first.")
+					elseif not (hum and hrp and hum.Health > 0) or SPTS.tpHeld() then say("Waiting for you to respawn...")
+					elseif not (th and thrp and th.Health > 0) then say(("Waiting for %s..."):format(t.Name))
+					elseif os.clock() < nextAt then say(("Next sacrifice in %d s"):format(math.ceil(nextAt - os.clock())))
+					else
+						-- next to them, facing them, then R (Sphere Punch) once - from here until you die, it comes first
+						setActing("sac", true)
+						local back = thrp.CFrame * CFrame.new(0, 0, 6)
+						hrp.AssemblyLinearVelocity = Vector3.zero
+						hrp.CFrame = CFrame.lookAt(back.Position, Vector3.new(thrp.Position.X, back.Position.Y, thrp.Position.Z))
+						task.wait(0.3)
+						sphere(thrp.Position)
+						SPTS.log("hunt", "Sacrifice: attacked " .. t.Name .. " - waiting to get killed")
+						nextAt = os.clock() + SAC_EVERY
+						-- wait to die (max 40 s)
+						local w0 = os.clock()
+						while sacOn and alive and my == sacRun and hum.Parent and hum.Health > 0 and os.clock() - w0 < 40 do
+							say(("Waiting to get killed by %s... %d s"):format(t.Name, os.clock() - w0))
+							task.wait(0.3)
+						end
+					end
+					task.wait(0.3)
+				end
+			end)
+		end,
+	}
+	local vicRow = {
+		type = "toggle", name = "Victory", icon = "🏆", noSave = true,
+		desc = "Waits until the Grind Player turns Lawbreaker (or hits you), then Sphere Punches them until they're dead. While waiting, your other features keep running.",
+		callback = function(v)
+			vicOn = v == true
+			vicRun = vicRun + 1
+			if not vicOn then setActing("vic", false) say("Victory off.") return end
+			local my = vicRun
+			task.spawn(function()
+				local lastHp, hitAt = nil, 0
+				while vicOn and alive and my == vicRun do
+					setActing("vic", false)   -- (waiting: everything else runs)
+					local t = target()
+					local hum, hrp = partsOf(player)
+					local th, thrp = partsOf(t)
+					if hum then
+						if lastHp and hum.Health < lastHp - 1 and thrp and hrp and (thrp.Position - hrp.Position).Magnitude < 60 then hitAt = os.clock() end
+						lastHp = hum.Health
+					end
+					if not t then say("Pick the Grind Player first.")
+					elseif not (hum and hrp and hum.Health > 0) then say("Waiting for you to respawn...") lastHp = nil
+					elseif not (th and thrp and th.Health > 0) then say(("Waiting for %s to come back..."):format(t.Name))
+					else
+						local st = statusOf(t) or "?"
+						local bad = st:lower():find("lawbreaker", 1, true) or os.clock() - hitAt < 3
+						if not bad then
+							say(("%s is %s - waiting for them to attack"):format(t.Name, st))
+						else
+							-- fight: face them and Sphere Punch about every 1.1 s until they're dead (max 20 s)
+							setActing("vic", true)   -- (fighting: it comes first)
+							SPTS.log("hunt", ("Victory: %s is %s - attacking"):format(t.Name, st))
+							local f0 = os.clock()
+							while vicOn and alive and my == vicRun and th.Parent and th.Health > 0 and hum.Health > 0 and os.clock() - f0 < 20 do
+								hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(thrp.Position.X, hrp.Position.Y, thrp.Position.Z))
+								sphere(thrp.Position)
+								say(("Attacking %s (%s)"):format(t.Name, st))
+								task.wait(1.05 + math.random() * 0.3)
+							end
+							hitAt = 0
+						end
+					end
+					task.wait(0.4)
+				end
+			end)
+		end,
+	}
+	table.insert(TAB_SCRIPTS.Hunt.pages, { name = "Grind", entries = { pickRow, sacRow, vicRow, info } })
+end
+
 end
 
 -- outline + hover / press feedback for the action buttons (Run, Save, Reset Script ...)
