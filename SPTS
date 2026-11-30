@@ -22,7 +22,7 @@ local SPECIAL_IDS = {
 	[1338290254] = true, -- SUKONTEE19
 	[12093140181] = true, -- Main Account WORST_URON
 	[12092539693] = true, -- thenewasaiya
-	
+	[5492444354] = true, -- Alex
 }
 
 local Players = game:GetService("Players")
