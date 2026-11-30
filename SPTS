@@ -2918,7 +2918,7 @@ do
 			-- (you barely leave your spot) and press Space now and then to jump.
 			local WIGGLE_HOLD, JUMP_EVERY = 0.07, 0.6   -- seconds a W / S tap is held, seconds between jumps
 			-- jumping only helps in a few areas: everywhere else it only taps W / S (Movement Speed), no Space
-			local JUMP_OK = { ["1M BT area"] = true, ["10M BT area"] = true, ["1B BT area"] = true, ["10T FS area"] = true }   -- the ONLY areas where it jumps (everywhere else: W / S only)
+			local JUMP_OK = { ["1M BT area"] = true, ["10M BT area"] = true, ["1B BT area"] = true, ["10T FS area"] = true, ["100K FS area"] = true }   -- the ONLY areas where it jumps (everywhere else: W / S only)
 			local STEER = 1      -- studs: further than this in front of / behind the spot -> only the key that walks you back is tapped
 			local LEASH = 4      -- studs: further than this from the spot -> put back on the spot right away
 			local MOVE_VK = { W = 0x57, S = 0x53, Space = 0x20 }
@@ -3210,6 +3210,22 @@ do
 	local PRIO_MODE = { ["Fist Strength"] = "Fist", ["Body Toughness"] = "Body Toughness", ["Psychic Power"] = "Psychic",
 		["Movement Speed"] = "Movement Speed", ["Jump Force"] = "Jump Power" }
 	local prioEntry
+	-- SMART UPGRADES (toggle below): only works with Auto Quest ON and Quest Type "Main"
+	SPTS.smartOn = false
+	function SPTS.smartActive() return SPTS.smartOn and questOn and questType == "Main" end
+	-- the Main Quest's unfinished "Train ..." parts: { { key = "MS", name = "...", t = seconds left (nil = unknown) }, ... }
+	local SMART_KEY = { Fist = "FS", ["Body Toughness"] = "BT", Psychic = "PP", ["Movement Speed"] = "MS", ["Jump Power"] = "JF" }
+	function SPTS.mainQuestParts()
+		local out = {}
+		for _, q in ipairs((SPTS._readQuests and SPTS._readQuests("Main")) or {}) do
+			local key = q.mode and SMART_KEY[q.mode]
+			if key and not q.done and q.cur and q.goal then
+				local okT, t = pcall(function() return SPTS.estimateTime and SPTS.estimateTime(key, q.cur, q.goal) end)
+				out[#out + 1] = { key = key, name = q.name, t = okT and t or nil }
+			end
+		end
+		return out
+	end
 	local stickKey = nil          -- the quest being trained right now (stays until it's done)
 	local startedAT = false       -- true when Auto Quest switched Auto Train on (so it also switches it off)
 
@@ -3260,6 +3276,7 @@ do
 		end
 		return list
 	end
+	SPTS._readQuests = readQuests   -- (for Smart Upgrades above)
 
 	-- switches Main Train / Sub Train (the dropdowns show it too)
 	local function setMainTrain(opt)
@@ -3314,6 +3331,8 @@ do
 			if not q.done and q.mode and q.cur then U[q.mode] = true end
 		end
 		if pick.mode == "Psychic" then return "Psychic", nil end
+		-- Speed / Jump quests: their own spot near the gym (treadmill / trampoline: it moves / jumps you by itself)
+		if pick.mode == "Movement Speed" or pick.mode == "Jump Power" then return pick.mode, nil end
 		local move = pick.mode == "Movement Speed" or pick.mode == "Jump Power"
 		local main
 		if pick.mode == "Body Toughness" or (move and U["Body Toughness"]) then
@@ -3623,6 +3642,12 @@ do
 			return prioEntry
 		end)(),
 		{
+			-- TOGGLE "Smart Upgrades": buys the multiplier that slows your Main Quest down the most (Stats > Buy Stat pauses)
+			type = "toggle", name = "Smart Upgrades", icon = GAME_ICONS.skull, default = false,
+			desc = "Auto Quest ON + Quest Type Main: upgrades the stat slowing the Main Quest most (Speed/Jump max x256). Pauses Buy Stat.",
+			callback = function(v) SPTS.smartOn = v == true end,
+		},
+		{
 			-- TOGGLE "Auto Claim": claims every finished quest right away (Daily; Weekly once its remote is known)
 			type = "toggle", name = "Auto Claim", icon = "🎁", default = true,
 			desc = "Claims every finished quest right away, whatever is being trained (works with Auto Quest on or off).",
@@ -3714,6 +3739,7 @@ do
 	local keep = 0           -- tokens that are never spent
 	local on = false
 	local pending = {}       -- stat key -> { mult, at, cost, tokensBefore } while the game hasn't shown the new multiplier yet
+	local turn = 1           -- Multiple: whose turn it is (Priority 1 -> 2 -> ... -> 5 -> 1, one upgrade each)
 
 	-- your tokens (the gem counter), or nil
 	local function tokens()
@@ -3840,6 +3866,56 @@ do
 		end,
 	}
 
+	-- SMART UPGRADES (Main > Quest): while it is on, Buy Stat / Priority don't buy - this decides instead.
+	--   1. the Main Quest's unfinished "Train ..." parts, slowest first (time left = what's left / how fast it grows now)
+	--   2. the slowest one gets ONE upgrade (it saves up for it). Movement Speed / Jump Force never above x256.
+	--   3. waste guard: when even the slowest part finishes in under SMART_MIN_LEFT anyway, nothing is bought.
+	local SMART_MIN_LEFT, SMART_CAP = 2 * 3600, 256
+	local function smartTick(now, tk, planned)
+		local st
+		if not SPTS.smartActive() then
+			st = "Smart Upgrades is on: waiting for Auto Quest ON + Quest Type Main. (Buy Stat is paused)"
+		else
+			local parts = SPTS.mainQuestParts()
+			table.sort(parts, function(a, b) return (a.t or math.huge) > (b.t or math.huge) end)
+			local pick
+			for _, pt in ipairs(parts) do
+				local m = curMult(pt.key)
+				local nm, cost
+				if m then nm, cost = nextBuy(m) end
+				local capped = (pt.key == "MS" or pt.key == "JF") and nm and nm > SMART_CAP
+				if m and nm and not capped then
+					if pt.t and pt.t < SMART_MIN_LEFT then
+						st = ("Smart: %s finishes in under 2 hours anyway - saving tokens."):format(pt.name)
+						break
+					end
+					pick = { pt = pt, m = m, nm = nm, cost = cost }
+					break
+				end
+			end
+			if not pick then
+				st = st or "Smart: the Main Quest needs no upgrade right now - saving tokens."
+			elseif pending[pick.pt.key] then
+				st = ("Smart: buying %s x%s..."):format(pick.pt.key, SPTS.fmt(pick.nm))
+			elseif not planned then
+				st = ("Smart: next is %s x%s (%s tokens) - can't read your tokens yet."):format(pick.pt.key, SPTS.fmt(pick.nm), SPTS.fmt(pick.cost))
+			elseif planned - keep >= pick.cost then
+				local okB, sent = pcall(buy, pick.pt.key)
+				if okB and sent then
+					pending[pick.pt.key] = { mult = pick.nm, at = now + 3, cost = pick.cost, tokensBefore = tk }
+					st = ("Smart: bought %s x%s for %s (it slows \"%s\" the most)"):format(pick.pt.key, SPTS.fmt(pick.nm), SPTS.fmt(pick.cost), pick.pt.name)
+					SPTS.log("buy", st)
+				end
+			else
+				st = ("Smart: saving for %s x%s (%s) - %s more tokens to go"):format(pick.pt.key, SPTS.fmt(pick.nm), SPTS.fmt(pick.cost),
+					SPTS.fmt(pick.cost - (planned - keep)))
+			end
+		end
+		st = st or "Smart Upgrades"
+		if buyRow._desc and buyRow._desc.Text ~= st then buyRow._desc.Text = st end
+		FX.Status.set("buy", st)
+	end
+
 	-- one check: updates every text, and buys when the toggle is on
 	local function tick()
 		if prioShown == nil and prioRows[1]._row then showPriorities(buyMode == "Multiple", false) end   -- first run: no animation
@@ -3863,6 +3939,7 @@ do
 			if keepRow._desc.Text ~= t then keepRow._desc.Text = t end
 		end
 
+		if SPTS.smartOn then smartTick(now, tk, planned) return end   -- (Smart decides, Buy Stat waits)
 		-- the stats to look at, in order (one, or Priority 1..5)
 		local list = {}
 		if buyMode == "Multiple" then
@@ -3876,6 +3953,17 @@ do
 			list[1] = { name = buyMode, key = KEY[buyMode], row = buyRow }
 		end
 
+		-- MULTIPLE = TAKING TURNS: Priority 1 gets one upgrade, then 2, 3, 4, 5, then 1 again. The hub saves up for whoever's
+		-- turn it is (None / maxed / can't-read priorities are skipped).
+		local turnIdx
+		if buyMode == "Multiple" then
+			for step = 0, 4 do
+				local i = (turn - 1 + step) % 5 + 1
+				local it = list[i]
+				local m = it and it.key and curMult(it.key)
+				if m and nextBuy(m) then turnIdx = i break end
+			end
+		end
 		local waitFor, boughtAny = nil, false
 		for i, it in ipairs(list) do
 			local txt
@@ -3892,6 +3980,8 @@ do
 					txt = ("%s: x%s - maxed!"):format(it.name, SPTS.fmt(m))
 				elseif pending[k] then
 					txt = ("%s: buying x%s..."):format(it.name, SPTS.fmt(nm))
+				elseif turnIdx and i ~= turnIdx then
+					txt = ("%s: x%s now - waiting (Priority %d's turn)"):format(it.name, SPTS.fmt(m), turnIdx)
 				elseif waitFor then
 					txt = ("%s: x%s now - waiting for Priority %d first"):format(it.name, SPTS.fmt(m), waitFor)
 				elseif not planned then
@@ -3905,6 +3995,7 @@ do
 								pending[k] = { mult = nm, at = now + 3, cost = cost, tokensBefore = tk }
 								planned = planned - cost
 								boughtAny = true
+								if turnIdx then turn = turnIdx % 5 + 1 end   -- (next priority's turn)
 								txt = ("%s: bought x%s for %s"):format(it.name, SPTS.fmt(nm), SPTS.fmt(cost))
 								SPTS.log("buy", ("Bought %s multiplier x%s for %s tokens"):format(it.name, SPTS.fmt(nm), SPTS.fmt(cost)))
 							else
@@ -3922,7 +4013,7 @@ do
 			if it.row._desc and it.row._desc.Text ~= txt then it.row._desc.Text = txt end
 		end
 		if buyMode == "Multiple" and buyRow._desc then
-			local t = "Buys in the priority order below (1 first). Grey = already used by a higher priority."
+			local t = "Takes turns: Priority 1 gets one upgrade, then 2, 3, 4, 5, then 1 again. Grey = already used above."
 			if buyRow._desc.Text ~= t then buyRow._desc.Text = t end
 		end
 
