@@ -16,7 +16,7 @@
 -- Add one:    put  [123456789] = true,  on its own line inside the { }
 -- Remove one: delete its line
 local SPECIAL_IDS = {
-	[997344088] = true,
+	[1147205466] = true,
 }
 
 local Players = game:GetService("Players")
