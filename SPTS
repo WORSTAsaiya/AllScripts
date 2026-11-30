@@ -185,6 +185,7 @@ function SPTS.canUse(what)
 	if what == "Fist Weight" then return hasTool("Fist Training2") and have >= SPTS.FIST_WEIGHTS[1] end
 	return hasTool("BTWeight") and have >= 25e12
 end
+SPTS.hasTool = hasTool   -- (true when that tool is in your backpack or hand)
 end
 -- a list without what you can't use yet ("keep" stays in it: the one picked right now)
 function SPTS.usable(list, keep)
@@ -2607,6 +2608,30 @@ do
 				end
 			end
 
+			-- TOOLS BY NAME: the hotbar slots are NOT the same for everyone (a new player has the Leg Weight on 3, no Meditate yet),
+			-- so the tool is equipped by its name, never by pressing its number. Missing tool = nothing is equipped.
+			local KEY_TOOL = { One = "Fist Training", Two = "Push Up", Three = "Meditate", Five = "BTWeight" }
+			local missingTool = nil
+			-- puts the tool of that key in your hand; false when you don't have that tool
+			local function equipKey(kc)
+				local name = KEY_TOOL[kc.Name]
+				local char, bp = player.Character, player:FindFirstChild("Backpack")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if not (name and hum) then pressKey(kc) return true end
+				if char:FindFirstChild(name) then return true end
+				local t = bp and bp:FindFirstChild(name)
+				if not t then
+					if missingTool ~= name then
+						missingTool = name
+						SPTS.log("info", ("No %s tool in your backpack yet - can't train that right now"):format(name))
+					end
+					return false
+				end
+				missingTool = nil
+				pcall(function() hum:EquipTool(t) end)
+				return true
+			end
+
 			-- Makes sure the right tool is in your hand: presses its key when you hold nothing or the mode needs another key.
 			-- (If a press ever takes the tool off instead, the next check sees an empty hand and presses again.)
 			-- with a Sub Train (Main = Body Toughness / Fist) the Sub Train picks the tool
@@ -2803,7 +2828,7 @@ do
 			local CHAIN_KEY = Enum.KeyCode.Five
 			-- the chain only starts when it is IN YOUR HAND first: press 5, then ask for chain n
 			local function chainOnNow(n)
-				pressKey(CHAIN_KEY)
+				equipKey(CHAIN_KEY)
 				task.wait(0.5)
 				local rem = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvent")
 				if rem then pcall(function() rem:FireServer({ "BTWeight_Request", n }) end) end
@@ -2862,8 +2887,15 @@ do
 					lastKey = nil
 					return
 				end
-				if char:FindFirstChildOfClass("Tool") and lastKey == kc then return end
-				pressKey(kc)
+				local wantName = KEY_TOOL[kc.Name]
+				if char:FindFirstChildOfClass("Tool") and lastKey == kc and (not wantName or char:FindFirstChild(wantName)) then return end
+				if not equipKey(kc) then
+					-- you don't have that tool (yet): hold nothing instead of a wrong tool
+					local hum = char:FindFirstChildOfClass("Humanoid")
+					if hum and char:FindFirstChildOfClass("Tool") then pcall(function() hum:UnequipTools() end) end
+					lastKey = nil
+					return
+				end
 				lastKey = kc
 				if isPsy then   -- Psychic only starts after the tool is pressed once
 					task.wait(0.4)
@@ -3369,7 +3401,11 @@ do
 
 		-- pick the quest to train: the FASTEST one first (shortest estimated time), from any panel (with "All" they're mixed).
 		-- The current quest is kept unless another one is clearly faster.
-		local function trainable(q) return not q.done and (q.mode or q.hunt) and q.cur end
+		local function trainable(q)
+			-- (Psychic needs the Meditate tool: a new player doesn't have it yet -> that quest is skipped)
+			if q.mode == "Psychic" and SPTS.hasTool and not SPTS.hasTool("Meditate") then return false end
+			return not q.done and (q.mode or q.hunt) and q.cur
+		end
 		-- effort = estimated seconds left (SPTS.estimateTime: your speed, the area jumps and your multipliers).
 		-- No estimate yet for a stat (never trained this session and nothing to compare) -> it goes after the known ones.
 		-- Defeat quests: about 17 s per 10 kills (one Bully round).
