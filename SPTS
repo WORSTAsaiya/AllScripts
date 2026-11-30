@@ -22,7 +22,9 @@ local SPECIAL_IDS = {
 	[1338290254] = true, -- SUKONTEE19
 	[12093140181] = true, -- Main Account WORST_URON
 	[12092539693] = true, -- thenewasaiya
+	[5492444354] = true, -- thenewasaiya
 }
+
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -841,7 +843,7 @@ end
 icon(window, "logo", "", 56, 52, 60) -- only shows if an image id is set
 
 label(window, 'WORST •<font color="rgb(170,170,170)">Super Power Training Sim</font>', 108, 39, 33, C.text, Enum.Font.GothamBold)
-label(window, SPECIAL_IDS[player.UserId] and "Special" or "Ultimate", 108, 72, 19, C.sub, Enum.Font.Gotham)   -- (Special users see "Special")
+SPTS.subtitle = label(window, SPECIAL_IDS[player.UserId] and "Special" or "Ultimate", 108, 72, 19, C.sub, Enum.Font.Gotham)   -- (Special users see "Special"; Hunt key users see the time left)
 
 local minLabel = label(window, "—", 1347, 37, 20, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
 minLabel.Size = UDim2.fromOffset(40, 30)
@@ -1177,10 +1179,11 @@ local navItems = {
 	{ "Logs",       "logs",       "📝", 577 },
 	{ "Settings",   "settings",   "⚙", 640 },   -- next tab = previous y + 63
 }
--- the SHOP and HUNT tabs are for Special users only (SPECIAL_IDS at the top). Everyone else: no such tabs, the tabs under them move up.
+-- the SHOP tab is for Special users only (SPECIAL_IDS at the top). Everyone else: no Shop tab, the tabs under it move up.
+-- The HUNT tab is there for everyone, but normal users need a Hunt key to open it (see HUNT KEY below).
 -- The PLAYERS tab is gone for everyone: for Special users it's the "Players" page inside the Hunt tab.
 do
-	local gone = SPTS.SPECIAL and { "Players" } or { "Shop", "Hunt", "Players" }
+	local gone = SPTS.SPECIAL and { "Players" } or { "Shop", "Players" }
 	for _, name in ipairs(gone) do
 		for i, item in ipairs(navItems) do
 			if item[1] == name then
@@ -1288,6 +1291,11 @@ local currentTab
 -- Switches to another tab: moves the sidebar highlight and shows that tab's page.
 local function setTab(name, instant)
 	if currentTab == name then return end
+	-- HUNT without access (normal user, no valid key): ask for a key instead of opening the tab
+	if name == "Hunt" and not (SPTS.huntAccess and SPTS.huntAccess()) then
+		if SPTS.askHuntKey then SPTS.askHuntKey() end
+		return
+	end
 	currentTab = name
 	for _, item in ipairs(navItems) do
 		local n, y = item[1], item[4]
@@ -1492,6 +1500,145 @@ do
 		end
 		if moved > 0 then print(("[WORST Hub] Copied %d saved file(s) from 'WORST' to '%s'."):format(moved, STORE_DIR)) end
 	end)
+end
+
+-- HUNT KEY (normal users): the Hunt tab opens with a key. Each key works once per account (Roblox account = UserId).
+--   W_Uron  -> 1 day      W_Altex -> 1 week      (using a key while one is still running adds the time on top)
+-- Saved in hunt_key.json in the hub's folder: { ["<UserId>"] = { used = { W_Uron = true }, expires = <os.time()> } }
+-- Special users don't need a key. When the time runs out: the Hunt tab locks again and Auto Kill turns off.
+SPTS.HUNT_KEYS = { W_Uron = 86400, W_Altex = 604800 }
+do
+	local KEY_FILE = "hunt_key.json"
+	local uid = tostring(player.UserId)
+	local function readAll()
+		local ok, d = pcall(function() return HttpService:JSONDecode(Store.read(KEY_FILE) or "{}") end)
+		return (ok and type(d) == "table") and d or {}
+	end
+	local function myRec()
+		local rec = readAll()[uid]
+		if type(rec) ~= "table" then rec = {} end
+		if type(rec.used) ~= "table" then rec.used = {} end
+		return rec
+	end
+	function SPTS.huntExpires()
+		local e = tonumber(myRec().expires)
+		return (e and e > os.time()) and e or nil
+	end
+	function SPTS.huntAccess()
+		return SPTS.SPECIAL or SPTS.huntExpires() ~= nil
+	end
+	-- returns true, or false + the reason
+	function SPTS.redeemHuntKey(key)
+		key = tostring(key or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		local dur = SPTS.HUNT_KEYS[key]
+		if not dur then return false, "Wrong key" end
+		local all = readAll()
+		local rec = type(all[uid]) == "table" and all[uid] or {}
+		rec.used = type(rec.used) == "table" and rec.used or {}
+		if rec.used[key] then return false, "This key was already used on this account" end
+		rec.used[key] = true
+		rec.expires = math.max(os.time(), tonumber(rec.expires) or 0) + dur
+		all[uid] = rec
+		local ok = pcall(Store.write, KEY_FILE, HttpService:JSONEncode(all))
+		if not ok then return false, "Couldn't save the key" end
+		SPTS.log("info", ("Hunt key %s used - Hunt unlocked until %s."):format(key, os.date("%Y-%m-%d %H:%M", rec.expires)))
+		return true
+	end
+
+	-- SUBTITLE: "ULTIMATE" is typed out, then it turns into the time left (counts down every second)
+	local sub = SPTS.subtitle
+	local animating = false
+	local function left(sec)
+		local d = math.floor(sec / 86400)
+		local h, m, s2 = math.floor(sec % 86400 / 3600), math.floor(sec % 3600 / 60), sec % 60
+		return (d > 0 and (d .. "d ") or "") .. ("%02d:%02d:%02d left"):format(h, m, s2)
+	end
+	function SPTS.huntKeyAnim()
+		if not sub or animating then return end
+		animating = true
+		task.spawn(function()
+			for i = #sub.Text, 0, -1 do sub.Text = sub.Text:sub(1, i) task.wait(0.03) end
+			local word = "ULTIMATE"
+			for i = 1, #word do sub.Text = word:sub(1, i) task.wait(0.12) end
+			task.wait(1.4)
+			for i = #word, 0, -1 do sub.Text = word:sub(1, i) task.wait(0.05) end
+			animating = false
+		end)
+	end
+	if not SPTS.SPECIAL then
+		task.spawn(function()
+			local had = SPTS.huntExpires() ~= nil
+			while alive do
+				local e = SPTS.huntExpires()
+				if not animating and sub then
+					local t = e and left(e - os.time()) or "Ultimate"
+					if sub.Text ~= t then sub.Text = t end
+				end
+				if had and not e then
+					-- time's up: Auto Kill off, Hunt tab closed
+					SPTS.log("info", "Your Hunt key ran out - the Hunt tab is locked again.")
+					local en = SPTS.huntEntry
+					if en and en._setUI then pcall(en._setUI, false) end
+					if currentTab == "Hunt" then setTab("Home") end
+				end
+				had = e ~= nil
+				task.wait(1)
+			end
+		end)
+	end
+
+	-- KEY POP-UP (opens when a normal user without a key presses the Hunt tab)
+	function SPTS.askHuntKey()
+		if window:FindFirstChild("WORST_HuntKey") then return end
+		local function tw(o, props, t) TweenService:Create(o, TweenInfo.new(t or 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play() end
+		local dim = new("TextButton", { Name = "WORST_HuntKey", Size = UDim2.fromOffset(WINDOW_W, WINDOW_H),
+			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 60 }, window)
+		corner(dim, UDim.new(0, 28))
+		tw(dim, { BackgroundTransparency = 0.45 }, 0.25)
+		local W, H = 520, 250
+		local panel = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 20),
+			Size = UDim2.fromOffset(W, H), BackgroundColor3 = C.panel, BorderSizePixel = 0, ZIndex = 61 }, dim)
+		corner(panel, UDim.new(0, 18))
+		stroke(panel, C.stroke, 1, 0.4)
+		tw(panel, { Position = UDim2.new(0.5, 0, 0.5, 0) }, 0.25)
+		local function z(o) o.ZIndex = 62 return o end
+		z(label(panel, "Hunt Key", 24, 34, 24, C.text, Enum.Font.GothamBold))
+		z(label(panel, "Enter a key to unlock the Hunt tab", 24, 64, 16, C.sub, Enum.Font.Gotham))
+		local x = z(new("TextButton", { Position = UDim2.fromOffset(W - 56, 16), Size = UDim2.fromOffset(38, 38),
+			BackgroundColor3 = C.iconBg, Text = "X", TextColor3 = C.text, TextSize = 18, Font = Enum.Font.GothamBold, AutoButtonColor = false }, panel))
+		corner(x, UDim.new(1, 0))
+		local box = z(new("TextBox", { Position = UDim2.fromOffset(24, 98), Size = UDim2.fromOffset(W - 48, 46),
+			BackgroundColor3 = C.card, Text = "", PlaceholderText = "Key", PlaceholderColor3 = Color3.fromRGB(120, 120, 120),
+			TextColor3 = C.text, TextSize = 18, Font = Enum.Font.GothamMedium, ClearTextOnFocus = false,
+			TextXAlignment = Enum.TextXAlignment.Left }, panel))
+		corner(box, UDim.new(0, 12))
+		stroke(box, C.stroke, 1, 0.5)
+		new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) }, box)
+		local msg = z(label(panel, "", 24, 168, 15, Color3.fromRGB(255, 110, 110), Enum.Font.GothamMedium))
+		local go = z(new("TextButton", { Position = UDim2.fromOffset(W - 24 - 150, 188), Size = UDim2.fromOffset(150, 44),
+			BackgroundColor3 = Color3.fromRGB(70, 70, 70), Text = "Unlock", TextColor3 = C.text, TextSize = 18,
+			Font = Enum.Font.GothamBold, AutoButtonColor = false }, panel))
+		corner(go, UDim.new(0, 14))
+		local closed = false
+		local function close()
+			if closed then return end
+			closed = true
+			tw(dim, { BackgroundTransparency = 1 }, 0.2)
+			tw(panel, { Position = UDim2.new(0.5, 0, 0.5, 20) }, 0.2)
+			task.delay(0.2, function() dim:Destroy() end)
+		end
+		local function try()
+			if closed then return end
+			local ok, why = SPTS.redeemHuntKey(box.Text)
+			if not ok then msg.Text = why return end
+			close()
+			SPTS.huntKeyAnim()
+			setTab("Hunt")
+		end
+		x.MouseButton1Click:Connect(close)
+		go.MouseButton1Click:Connect(try)
+		box.FocusLost:Connect(function(enter) if enter then try() end end)
+	end
 end
 
 -- Show / Hide name choice (footer button): saved on its own, whatever the configuration / Auto Save settings are. Default = hidden.
@@ -1976,6 +2123,12 @@ loadstring(game:HttpGet(%q))()
 			task.delay(10, function() hopping = false end)   -- (still here after 10 s = it didn't work: full / closed server)
 			return ok
 		end,
+	}
+	-- the same toggle for the Hunt tab (normal users don't have the Servers page): same code, same hop count
+	SPTS.huntVerEntry = {
+		type = "toggle", name = "Hop until below v1.17", icon = "🔎",
+		desc = "Keeps hopping while the server is version 1.17, until it finds an older one (1.16 servers are rare).",
+		callback = verEntry.callback,
 	}
 	return { countEntry, hopIfEntry, autoEntry, nowEntry, execEntry, detailsEntry, verEntry, copyEntry, joinEntry }
 end)()
@@ -5107,7 +5260,11 @@ do
 				end)
 				return
 			end
-			on = v == true and SPTS.SPECIAL   -- (Hunt tab = Special only)
+			on = v == true and SPTS.huntAccess()   -- (Special users, or a valid Hunt key)
+			if v == true and not on then   -- (saved ON but the key ran out: switch the toggle back off)
+				local e = SPTS.huntEntry
+				if e and e._setUI then task.defer(e._setUI, false) end
+			end
 			runId = runId + 1
 			if not on then
 				SPTS.huntActive = false
@@ -7872,13 +8029,18 @@ local function tweenX(obj, props, t, style, dir)
 	return tw_
 end
 
--- PLAYERS -> a page of the Hunt tab (Special only; nobody else has the Hunt tab)
-if SPTS.SPECIAL and TAB_SCRIPTS.Hunt and TAB_SCRIPTS.Hunt.pages and TAB_SCRIPTS.Players then
+-- HOP UNTIL BELOW v1.17 in the Hunt tab (Kill page) for normal users (Special users have it in Settings -> Servers)
+if not SPTS.SPECIAL and SPTS.huntVerEntry and TAB_SCRIPTS.Hunt and TAB_SCRIPTS.Hunt.pages and TAB_SCRIPTS.Hunt.pages[1] then
+	table.insert(TAB_SCRIPTS.Hunt.pages[1].entries, SPTS.huntVerEntry)
+end
+
+-- PLAYERS -> a page of the Hunt tab (Special users + Hunt key users)
+if TAB_SCRIPTS.Hunt and TAB_SCRIPTS.Hunt.pages and TAB_SCRIPTS.Players then
 	table.insert(TAB_SCRIPTS.Hunt.pages, { name = "Players", entries = TAB_SCRIPTS.Players })
 end
 
 do
--- GRIND (Hunt tab, "Grind" page - Special only): two of YOUR accounts farm kills on each other.
+-- GRIND (Hunt tab, "Reputation" page - Special only): two of YOUR accounts farm kills on each other.
 --   Sacrifice: every minute it goes next to the picked player, uses R (Sphere Punch) on them once, then waits to get killed.
 --   Victory:   waits until the picked player turns Lawbreaker (or hits you), then Sphere Punches them until they're dead.
 -- Only WHILE it's actually doing something (going there + waiting to die / fighting) it comes first: Auto Train / Auto
@@ -8028,7 +8190,7 @@ if SPTS.SPECIAL and TAB_SCRIPTS.Hunt and TAB_SCRIPTS.Hunt.pages then
 			end)
 		end,
 	}
-	table.insert(TAB_SCRIPTS.Hunt.pages, { name = "Grind", entries = { pickRow, sacRow, vicRow, info } })
+	table.insert(TAB_SCRIPTS.Hunt.pages, { name = "Reputation", entries = { pickRow, sacRow, vicRow, info } })
 end
 
 end
