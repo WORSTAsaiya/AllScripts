@@ -22,7 +22,7 @@ local SPECIAL_IDS = {
 	[1338290254] = true, -- SUKONTEE19
 	[12093140181] = true, -- Main Account WORST_URON
 	[12092539693] = true, -- thenewasaiya
-	[5492444354] = true, -- thenewasaiya
+	[5492444354] = true, -- Alex
 }
 
 
@@ -2199,21 +2199,47 @@ local TAB_SCRIPTS = {
 			}
 		end)(),
 		(function()
-			-- TOGGLE "Anti Afk": Roblox kicks you after 20 minutes without input. When it notices you are idle,
-			-- this sends a tiny fake click so the kick never happens.
-			local conn
+			-- TOGGLE "Anti Afk": two things keep you from being seen as idle:
+			--   1. Roblox kicks you after 20 minutes without input: when it says you are idle, a tiny fake click is sent.
+			--   2. SPTS has its OWN idle timer that rejoins you after about 18-19 minutes. That one fires before Roblox's,
+			--      so every PULSE_EVERY seconds a real-looking input is sent anyway: a quick right-click in the middle of
+			--      the screen (right-click does nothing in SPTS, it only starts / stops turning the camera).
+			local PULSE_EVERY = 240   -- 4 minutes (well under the game's ~18 minutes)
+			local conn, run = nil, 0
+			local function fakeInput()
+				pcall(function()
+					local vu = game:GetService("VirtualUser")
+					vu:CaptureController()
+					vu:ClickButton2(Vector2.new())
+				end)
+			end
+			local function pulse()
+				pcall(function()
+					local VIM = game:GetService("VirtualInputManager")
+					local cam = workspace.CurrentCamera
+					local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
+					local x, y = math.floor(vp.X / 2), math.floor(vp.Y / 2)
+					VIM:SendMouseButtonEvent(x, y, 1, true, game, 0)    -- (1 = right mouse button)
+					task.wait(0.05)
+					VIM:SendMouseButtonEvent(x, y, 1, false, game, 0)
+				end)
+				fakeInput()
+			end
 			return {
 				type = "toggle", name = "Anti Afk", icon = "⏰", default = true,
-				desc = "Stops Roblox from kicking you for being idle (20 minutes).",
+				desc = "Stops Roblox's idle kick (20 min) and the game's own idle rejoin (~18 min): a tiny input every 4 minutes.",
 				callback = function(on)
 					if conn then conn:Disconnect() conn = nil end
+					run = run + 1
 					if not on then return end
-					conn = connect(player.Idled, function()
-						pcall(function()
-							local vu = game:GetService("VirtualUser")
-							vu:CaptureController()
-							vu:ClickButton2(Vector2.new())
-						end)
+					conn = connect(player.Idled, fakeInput)
+					local my = run
+					task.spawn(function()
+						while alive and run == my do
+							task.wait(PULSE_EVERY)
+							if not (alive and run == my) then break end
+							pulse()
+						end
 					end)
 				end,
 			}
