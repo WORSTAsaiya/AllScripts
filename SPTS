@@ -3353,11 +3353,44 @@ do
 				["Movement Speed"] = Enum.KeyCode.One, ["Jump Power"] = Enum.KeyCode.One, Fist = Enum.KeyCode.One,
 				Psychic = Enum.KeyCode.Three,
 			}
-			local VK = { One = 0x31, Two = 0x32, Three = 0x33, Space = 0x20 }
+			local VK = { One = 0x31, Two = 0x32, Three = 0x33, Space = 0x20, KeypadOne = 0x61 }
 			local lastKey = nil   -- the key the hub pressed last (nil = none yet)
 
-			-- Presses a key like your keyboard would.
-			local function pressKey(kc)
+			-- MOBILE: the game starts / stops flying on a real touch of the on-screen JUMP BUTTON (tested on Arceus: key presses
+			-- jump but never fly). Returns the middle of the jump button (screen position) when touch controls are showing, else nil.
+			function SPTS.jumpButtonPos()
+				if not UserInputService.TouchEnabled then return nil end
+				local pg = player:FindFirstChild("PlayerGui")
+				local tg = pg and pg:FindFirstChild("TouchGui")
+				if not tg then return nil end
+				local jb = nil
+				for _, d in ipairs(tg:GetDescendants()) do
+					if d.Name == "JumpButton" and (d:IsA("ImageButton") or d:IsA("TextButton")) then jb = d break end
+				end
+				if not (jb and jb.Visible and jb.AbsoluteSize.X > 0) then return nil end
+				local sg = jb:FindFirstAncestorOfClass("ScreenGui")
+				local inset = (sg and sg.IgnoreGuiInset) and Vector2.zero or game:GetService("GuiService"):GetGuiInset()
+				return jb.AbsolutePosition + jb.AbsoluteSize / 2 + inset
+			end
+
+			-- Presses a key like your keyboard would. (Space on a phone = a tap on the jump button. alt = use keypress instead.)
+			local function pressKey(kc, alt)
+				if kc == Enum.KeyCode.Space then
+					local c = SPTS.jumpButtonPos()
+					if c then
+						local okT = pcall(function()
+							local vim = game:GetService("VirtualInputManager")
+							vim:SendTouchEvent(7, 0, c.X, c.Y)
+							task.wait(0.05)
+							vim:SendTouchEvent(7, 2, c.X, c.Y)
+						end)
+						if okT then return end
+					end
+				end
+				if alt and typeof(keypress) == "function" and typeof(keyrelease) == "function" and VK[kc.Name] then
+					keypress(VK[kc.Name]); task.wait(0.05); keyrelease(VK[kc.Name])
+					return
+				end
 				local ok = pcall(function()
 					local vim = game:GetService("VirtualInputManager")
 					vim:SendKeyEvent(true, kc, false, game)
@@ -3480,8 +3513,8 @@ do
 					local t0 = os.clock()
 					while alive and walkKeySeen ~= SPTS.WALK_KEY.Name and os.clock() - t0 < 3 do task.wait(0.1) end
 				end
-				for _ = 1, 3 do   -- (the key TOGGLES: after a press the hub waits to see the change before it presses again)
-					pressKey(SPTS.WALK_KEY)
+				for i = 1, 3 do   -- (the key TOGGLES: after a press the hub waits to see the change before it presses again)
+					pressKey(SPTS.WALK_KEY, i == 2)   -- (2nd try: keypress instead - some mobile executors ignore the other one)
 					local t0 = os.clock()
 					while alive and os.clock() - t0 < 1.2 do
 						if isSlow(hum) then
@@ -3504,8 +3537,8 @@ do
 				if not (hum and hum.Health > 0) then return end
 				if not isSlow(hum) then hubWalk = false return end   -- (already running)
 				if UserInputService:GetFocusedTextBox() then return end
-				for _ = 1, 3 do
-					pressKey(SPTS.WALK_KEY)
+				for i = 1, 3 do
+					pressKey(SPTS.WALK_KEY, i == 2)
 					local t0 = os.clock()
 					while alive and os.clock() - t0 < 1.2 do
 						if not isSlow(hum) then
@@ -3528,7 +3561,7 @@ do
 				hum:UnequipTools()
 				task.wait(0.3)
 				pressKey(Enum.KeyCode.Space)
-				task.wait(0.3)
+				task.wait(SPTS.jumpButtonPos() and 0.42 or 0.3)   -- (on a phone the second tap comes a bit later, like a finger)
 				pressKey(Enum.KeyCode.Space)
 				-- wait for the game to say "flying" (then Meditate goes back in your hand right away)
 				local t0 = os.clock()
