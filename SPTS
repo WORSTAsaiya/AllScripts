@@ -24,7 +24,6 @@ local SPECIAL_IDS = {
 	[12092539693] = true, -- thenewasaiya
 	[5492444354] = true, -- Alex
 	[12095382553] = true, -- W_Testsa
-	[8147508129] = true, -- W_Testsa
 }
 
 
@@ -2615,6 +2614,7 @@ end
 do
 	local RunService = game:GetService("RunService")
 	local on, overlay = false, nil
+	local ringGrad, ringRot = nil, 0   -- the card's border light: it turns by its own loop below (the hub's shared one only runs while the window shows)
 	local vals = {}   -- row key -> the value label
 	local function set3d(enabled) pcall(function() RunService:Set3dRenderingEnabled(enabled) end) end
 	local PW = 640
@@ -2628,7 +2628,17 @@ do
 			BackgroundColor3 = C.panel, BackgroundTransparency = 0.05, BorderSizePixel = 0,
 		}, overlay)
 		corner(card, UDim.new(0, 22))
-		ashStroke(stroke(card, Color3.new(1, 1, 1), 2.5, 0.1))
+		ringGrad = new("UIGradient", {   -- (same look as the hub's ash border)
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0.00, Color3.fromRGB(38, 38, 38)),
+				ColorSequenceKeypoint.new(0.30, Color3.fromRGB(48, 48, 48)),
+				ColorSequenceKeypoint.new(0.46, Color3.fromRGB(125, 125, 125)),
+				ColorSequenceKeypoint.new(0.50, Color3.fromRGB(235, 235, 235)),
+				ColorSequenceKeypoint.new(0.54, Color3.fromRGB(125, 125, 125)),
+				ColorSequenceKeypoint.new(0.70, Color3.fromRGB(48, 48, 48)),
+				ColorSequenceKeypoint.new(1.00, Color3.fromRGB(38, 38, 38)),
+			}),
+		}, stroke(card, Color3.new(1, 1, 1), 2.5, 0.1))
 		local cam = workspace.CurrentCamera
 		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
 		new("UIScale", { Scale = math.min(1, vp.X * 0.92 / PW, vp.Y * 0.92 / 500) }, card)
@@ -2741,6 +2751,11 @@ do
 			task.wait(1)
 		end
 	end)
+	connect(RunService.Heartbeat, throttled(function(dt)   -- the border light turns, also while the hub window is hidden
+		if not (on and ringGrad and ringGrad.Parent) then return end
+		ringRot = (ringRot + math.min(dt, 0.1) * 60) % 360
+		ringGrad.Rotation = ringRot
+	end))
 end
 
 -- MOVE COVER: a plain black screen (no specs, 3D stays on) that hides how Auto Train moves you. SPTS.coverOn() makes the screen
@@ -2750,7 +2765,7 @@ end
 do
 	SPTS.coverMoves = true
 	local cover, token = nil, 0
-	function SPTS.coverOn()
+	function SPTS.coverOn(maxSecs)   -- maxSecs = the safety time (default 90 s; Hunt asks for longer)
 		if not (SPTS.coverMoves and alive) then return end
 		if not cover then
 			cover = new("Frame", {
@@ -2762,7 +2777,7 @@ do
 		local my = token
 		cover.Visible = true
 		TweenService:Create(cover, TweenInfo.new(0.12), { BackgroundTransparency = 0 }):Play()
-		task.delay(90, function() if token == my then SPTS.coverOff() end end)
+		task.delay(maxSecs or 90, function() if token == my then SPTS.coverOff() end end)
 		task.wait(0.15)   -- (fully black before anything else happens)
 	end
 	function SPTS.coverOff()
@@ -2771,6 +2786,12 @@ do
 		if not cover then return end
 		TweenService:Create(cover, TweenInfo.new(0.3), { BackgroundTransparency = 1 }):Play()
 		task.delay(0.32, function() if cover and token == my then cover.Visible = false end end)
+	end
+	-- HUNT: the cover stays on while Hunt fights. When Hunt is over, Auto Train's move back takes over the cover (it fades after the
+	-- landing). If nobody does within 10 s (Auto Train off, Auto Kill turned off ...), this brings the screen back by itself.
+	function SPTS.coverFallback()
+		local t = token
+		task.delay(10, function() if token == t then SPTS.coverOff() end end)
 	end
 end
 
@@ -2982,6 +3003,7 @@ do
 			-- * When the game says "Your leg weight is too heavy to train <stat>!", it goes one weight lower for that mode
 			--   and tries the heavier one again once the stat has grown 30 %.
 			local on, lastSent, lastSentAt, runId = false, nil, 0, 0
+			SPTS.isAutoTrain = function() return on end   -- (Hunt asks: is Auto Train running?)
 			-- after dying the game takes your weight off: forget what was sent, so it is equipped again after the respawn
 			connect(player.CharacterAdded, function()
 				lastSent = nil
@@ -3063,6 +3085,10 @@ do
 				if (hrp.Position - spot.Position).Magnitude > (leashOf[spot] or SPOT_RADIUS) then
 					-- HIDE THE MOVE: the screen goes black BEFORE the take-off and comes back once you have arrived (and landed)
 					SPTS.coverOn()
+					-- BT CHAIN: you can't jump (so not fly) with the chain on. Chain off -> fly -> move -> chain on -> Space lands you.
+					-- (holdTool waits while chainMoveUntil is set, so it doesn't put the chain on before the move)
+					local chainTrip = SPTS.chainActive(SPTS.mainTrain) and SPTS.belowMin ~= SPTS.mainTrain
+					if chainTrip then SPTS.chainMoveUntil, SPTS.chainSent = os.clock() + 30, nil end
 					local okRun, errRun = pcall(function()
 						-- FLY FIRST (Always Fly): up to 10 take-offs before the move; no luck = it moves anyway
 						if SPTS.ensureFly then
@@ -3072,9 +3098,20 @@ do
 						end
 						hrp.AssemblyLinearVelocity = Vector3.zero
 						SPTS.moveTo("Auto Train spot", hrp, spot, false)
+						-- chain: on right after the move (still in the air), THEN land with Space (the chain stays on)
+						if chainTrip and SPTS.chainOnNow then
+							local ch2 = player.Character
+							local hm2 = ch2 and ch2:FindFirstChildOfClass("Humanoid")
+							if hm2 and hm2.Health > 0 and SPTS.chainActive(SPTS.mainTrain) then
+								SPTS.chainOnNow(SPTS.chain)
+								SPTS.chainSent = SPTS.chain
+								SPTS.log("weight", "Put on BT Chain " .. SPTS.chain .. " (slot 5) after the move")
+							end
+						end
 						-- LAND after the move (Death Grind resting: stays up until the move to the death spot)
-						if SPTS.landNow and not SPTS.dgRest then SPTS.landNow() end
+						if SPTS.landNow and not SPTS.dgRest then SPTS.landNow(chainTrip) end
 					end)
+					SPTS.chainMoveUntil = 0
 					SPTS.coverOff()
 					if not okRun then error(errRun, 0) end
 				end
@@ -3514,11 +3551,13 @@ do
 			local hubFlew = false   -- true once the hub wanted you flying (so it only lands a flight the hub started)
 			local lastLand, landFails = 0, 0
 			connect(player.CharacterAdded, function() hubFlew = false end)
-			local function landOff(hum, why)
+			local function landOff(hum, why, keepTool)   -- keepTool = the BT chain is on: it stays (Space still lands you while sitting)
 				lastLand = os.clock()
 				SPTS.flyHoldUntil = os.clock() + 3   -- (hands stay empty meanwhile)
-				hum:UnequipTools()
-				task.wait(0.3)
+				if not keepTool then
+					hum:UnequipTools()
+					task.wait(0.3)
+				end
 				pressKey(Enum.KeyCode.Space)   -- (one press of Space lands you)
 				local t0, down = os.clock(), false
 				while alive and os.clock() - t0 < 2.5 do
@@ -3539,13 +3578,13 @@ do
 				end
 			end
 			-- true when Always Fly wants you in the air right now (same rules as the fly loop below)
-			local function alwaysWanted()
-				if not (SPTS.flyAlways and on) or SPTS.huntActive or SPTS.grindBusy or not SPTS.flyUnlocked() or SPTS.inVolcano() then return false end
+			local function alwaysWanted(forMove)   -- forMove = the fly-before-a-move check: a BT chain flies too (the chain comes on after the move)
+				if not (SPTS.flyAlways and on) or (SPTS.huntActive and not forMove) or SPTS.grindBusy or not SPTS.flyUnlocked() or SPTS.inVolcano() then return false end
 				local m = SPTS.mainTrain
 				return not SPTS.MODE_STAT[m]                                       -- (Movement Speed / Jump Power: no)
 					and not (SPTS.SUB_FOR[m] and SPTS.subMoves() and not SPTS.belowMin)  -- (the W / S + jump Sub Train: no)
 					and SPTS.belowMin ~= "Body Toughness"                          -- (push-ups: no)
-					and not SPTS.chainActive(m)                                    -- (a BT chain: no)
+					and (forMove or not SPTS.chainActive(m))                       -- (a BT chain: no staying in the air, but it flies around a move)
 			end
 			-- FLY BEFORE MOVING: before Auto Train moves you to a training spot (also the Death Grind trips back to it), it first gets
 			-- you in the air - up to `tries` take-offs. Already flying = nothing to do. All tries failed = the move happens anyway
@@ -3553,7 +3592,7 @@ do
 			-- The fly loop below waits while this runs (flyBusy). Returns true when you are flying.
 			local flyBusy = false
 			local function ensureFly(tries)
-				if flyBusy or not alwaysWanted() then return true end
+				if flyBusy or not alwaysWanted(true) then return true end
 				local jf, pp = sptsStat("JF"), sptsStat("PP")
 				if (jf or 0) < 10e3 or (pp or 0) < 10e3 then return false end
 				local function flyingOk(hum)
@@ -3567,7 +3606,7 @@ do
 					for i = 1, tries do
 						local char = player.Character
 						local hum = char and char:FindFirstChildOfClass("Humanoid")
-						if not (alive and hum and hum.Health > 0 and alwaysWanted()) then return false end
+						if not (alive and hum and hum.Health > 0 and alwaysWanted(true)) then return false end
 						if flyingOk(hum) then return true end
 						FX.Status.set("equip", ("Taking off before moving (try %d/%d)"):format(i, tries))
 						if takeOff(hum, true) then return true end
@@ -3587,7 +3626,7 @@ do
 			-- LAND AFTER THE MOVE: called right after Auto Train's move to a spot. Lands you if the hub flew you there
 			-- (one Space press, up to 3 tries). Death Grind: while it is resting at the lower spot (SPTS.dgRest) it stays in the air
 			-- and only lands after the move to the death spot.
-			function SPTS.landNow()
+			function SPTS.landNow(keepTool)
 				if flyBusy or not hubFlew then return end
 				local ch = player.Character
 				local hm = ch and ch:FindFirstChildOfClass("Humanoid")
@@ -3597,7 +3636,7 @@ do
 				if says == false or (says == nil and hm.FloorMaterial ~= Enum.Material.Air) then hubFlew = false return end
 				for _ = 1, 3 do
 					if not hubFlew or not alive then break end
-					landOff(hm, "after the move")
+					landOff(hm, "after the move", keepTool)
 				end
 			end
 			task.spawn(function()
@@ -3820,9 +3859,11 @@ do
 				local rem = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvent")
 				if rem then pcall(function() rem:FireServer({ "BTWeight_Request", n }) end) end
 			end
+			SPTS.chainOnNow = chainOnNow   -- (used by the move: chain on right after it, see keepAtSpot)
 			local function holdTool(mode)
 				-- (taking off to fly: hands stay empty for a moment, see FLY WHILE MEDITATING)
 				if os.clock() < (SPTS.flyHoldUntil or 0) then return end
+				if os.clock() < (SPTS.chainMoveUntil or 0) then return end   -- (a move with the BT chain is running: see keepAtSpot)
 				-- DUMBBELL: when the dumbbell is wanted, the dumbbell keeper (below) does the hands
 				local dw = dumbbellWant(mode)
 				dualWant = dw
@@ -5848,6 +5889,7 @@ do
 			runId = runId + 1
 			if not on then
 				SPTS.huntActive = false
+				if SPTS.coverFallback then SPTS.coverFallback() end
 				FX.Status.set("hunt", nil)
 				return
 			end
@@ -5900,6 +5942,7 @@ do
 				target = soon
 				away, awayUntil = true, readyAt[soon.name] or os.clock()
 				SPTS.huntActive = false
+				if SPTS.coverFallback then SPTS.coverFallback() end
 				SPTS.log("hunt", ("%s - training until %s respawns"):format(why, soon.name))
 			end
 
@@ -6036,6 +6079,19 @@ do
 							local back = Vector3.new(-spot.LookVector.X, 0, -spot.LookVector.Z)
 							if back.Magnitude < 0.01 then back = Vector3.new(0, 0, 1) end
 							local start = spot.Position + back.Unit * (5 + math.random() * 4)
+							-- WHILE AUTO TRAIN IS GRINDING: the screen goes black, you take off (the Meditate / BT chain come off so you can
+							-- jump), move to the target and fight - still in the air, no landing. When it is over, Auto Train takes you back
+							-- to its spot (it lands there) and the screen comes back, so the fight is never shown.
+							if SPTS.isAutoTrain and SPTS.isAutoTrain() then
+								SPTS.coverOn(300)
+								if SPTS.ensureFly then
+									SPTS.ensureFly(10)
+									char = player.Character
+									hrp = char and char:FindFirstChild("HumanoidRootPart")
+									hum = char and char:FindFirstChildOfClass("Humanoid")
+									if not (hrp and hum and hum.Health > 0) or SPTS.tpHeld() then task.wait(0.2) continue end   -- (died / respawned meanwhile)
+								end
+							end
 							hrp.AssemblyLinearVelocity = Vector3.zero
 							SPTS.moveTo("Hunt to target", hrp, CFrame.lookAt(start, Vector3.new(spot.Position.X, start.Y, spot.Position.Z)), false)
 							hum:MoveTo(spot.Position)
@@ -6149,6 +6205,7 @@ do
 								away = true
 								awayUntil = lastKillAt + SPTS.respawnWait
 								SPTS.huntActive = false
+								if SPTS.coverFallback then SPTS.coverFallback() end
 								SPTS.log("hunt", ("Cleared %s (%d killed so far) - training until they respawn"):format(target.name, kills))
 							else
 								moveOn(("Cleared %s (%d killed so far)"):format(target.name, kills))
@@ -6171,6 +6228,7 @@ do
 						if hum and hum.Health <= 0 and not deadNow then
 							deadNow = true
 							deathsInRow = deathsInRow + 1
+							if SPTS.coverFallback then SPTS.coverFallback() end   -- (died: the black screen goes away after a moment)
 							hits, lastHp = {}, nil
 							-- died here (any mode): not going back until your Fist + Body grew 50 %
 							local tp = myTP()
@@ -6189,7 +6247,10 @@ do
 					task.wait(0.1)
 				end
 				if frameConn then frameConn:Disconnect() end
-				if my == runId then SPTS.huntActive = false end
+				if my == runId then
+					SPTS.huntActive = false
+					if SPTS.coverFallback then SPTS.coverFallback() end
+				end
 			end)
 		end,
 	}
@@ -11076,6 +11137,7 @@ do
 				dna = { "Auto Buy DNA", "🧬" }, alter = { "Auto Body Alter", "🔁" }, sweight = { "Smart Weight", "🧠" }, sdna = { "Smart DNA", "🧬" },
 				kill = { "Auto Kill", "☠" }, tp = { "Teleport", "🚀" }, webhook = { "Webhook Logger", "📡" },
 			}
+			SPTS.statusMeta = META   -- (the Active list in the top bar uses the same card titles)
 
 			-- Formats seconds as a time text.
 			local function fmt(sec)
@@ -11755,6 +11817,205 @@ connect(UserInputService.InputEnded, function(input)
 	end
 end)
 end   -- (Drag + Resize + Mini Ui bubble)
+
+------------------------------------------------------------------ ACTIVE LIST (top bar, left of the minimize button)
+-- A small button "Active: N" (N = how many toggles are ON). Press it and a list opens under it:
+--   DOING NOW   = what the hub is working on right now (the same lines the Home cards show)
+--   TOGGLES ON  = every toggle that is switched on, with the tab / page it lives in
+-- It refreshes by itself while it is open. Press the button again, or anywhere outside, to close it.
+do
+	local PANEL_W, MAX_H = 440, 480
+	local btn = new("TextButton", {
+		Name = "ActiveListButton", Position = UDim2.fromOffset(1171, 22), Size = UDim2.fromOffset(144, 30),
+		BackgroundColor3 = Color3.fromRGB(28, 28, 28), AutoButtonColor = false, Text = "Active: 0",
+		TextColor3 = C.text, TextSize = 14, Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Left,
+	}, window)
+	corner(btn, UDim.new(0, 10))
+	local btnStroke = stroke(btn, C.stroke, 1, 0.2)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 14) }, btn)
+	local chev = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1,
+	}, btn)
+	for _, side in ipairs({ -1, 1 }) do
+		new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, side * 3.5, 0.5, 0), Size = UDim2.fromOffset(9, 2),
+			Rotation = side * -45, BackgroundColor3 = C.sub, BorderSizePixel = 0,
+		}, chev)
+	end
+	btn.MouseEnter:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(44, 44, 44) }):Play() end)
+	btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = Color3.fromRGB(28, 28, 28) }):Play() end)
+
+	local navRank = {}
+	for i, item in ipairs(navItems) do navRank[item[1]] = i end
+	-- every toggle that is ON: { tab, page, name } in the order of the sidebar
+	local function activeToggles()
+		local out = {}
+		for tabName, tab in pairs(TAB_SCRIPTS) do
+			if pages[tabName] then   -- (only tabs that really exist in the sidebar)
+				local function scan(entries, pageName)
+					for _, en in ipairs(entries or {}) do
+						if type(en) == "table" and en.type == "toggle" and en._get then
+							local ok, v = pcall(en._get)
+							if ok and v == true then out[#out + 1] = { tab = tabName, page = pageName, name = tostring(en.name or "?") } end
+						end
+					end
+				end
+				if tab.pages then
+					for _, pg in ipairs(tab.pages) do scan(pg.entries, pg.name) end
+				else
+					scan(tab, nil)
+				end
+			end
+		end
+		table.sort(out, function(a, b)
+			local ra, rb = navRank[a.tab] or 99, navRank[b.tab] or 99
+			if ra ~= rb then return ra < rb end
+			if (a.page or "") ~= (b.page or "") then return (a.page or "") < (b.page or "") end
+			return a.name < b.name
+		end)
+		return out
+	end
+	-- what the hub is doing now: { title, text, left }
+	local function runningNow()
+		local S, out = FX.Status, {}
+		for _, key in ipairs(S.order) do
+			local t = S.text[key]
+			if t then
+				local meta = SPTS.statusMeta and SPTS.statusMeta[key]
+				local at = S.untilAt[key]
+				out[#out + 1] = { title = meta and meta[1] or key, text = t, left = at and math.max(at - os.clock(), 0) or nil }
+			end
+		end
+		return out
+	end
+
+	local open, panel, catcher, scroll = false, nil, nil, nil
+	local lastSig = nil
+	local function render()
+		if not (panel and scroll and scroll.Parent) then return end
+		local tog, now = activeToggles(), runningNow()
+		local parts = {}
+		for _, r in ipairs(now) do parts[#parts + 1] = r.title .. "|" .. r.text .. "|" .. tostring(r.left and math.ceil(r.left) or "") end
+		for _, r in ipairs(tog) do parts[#parts + 1] = r.tab .. "/" .. tostring(r.page) .. "/" .. r.name end
+		local sig = table.concat(parts, "\n")
+		if sig == lastSig then return end   -- (nothing changed: no rebuild, no flicker)
+		lastSig = sig
+		for _, c in ipairs(scroll:GetChildren()) do
+			if not c:IsA("UIListLayout") and not c:IsA("UIPadding") then c:Destroy() end
+		end
+		local order, height = 0, 16
+		local function add(class, props)
+			order = order + 1
+			props.LayoutOrder = order
+			return new(class, props, scroll)
+		end
+		local function header(text)
+			add("TextLabel", { Size = UDim2.new(1, -8, 0, 22), BackgroundTransparency = 1, Text = text, TextColor3 = C.sub, TextSize = 12,
+				Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, RichText = false })
+			height = height + 24
+		end
+		local function note(text)
+			add("TextLabel", { Size = UDim2.new(1, -8, 0, 26), BackgroundTransparency = 1, Text = text, TextColor3 = Color3.fromRGB(150, 150, 150),
+				TextSize = 14, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, RichText = false })
+			height = height + 28
+		end
+		header("DOING NOW")
+		if #now == 0 then note("Nothing is running right now.") end
+		for _, r in ipairs(now) do
+			local f = add("Frame", { Size = UDim2.new(1, -8, 0, 46), BackgroundColor3 = Color3.fromRGB(32, 32, 32), BorderSizePixel = 0 })
+			corner(f, UDim.new(0, 10))
+			new("TextLabel", { Position = UDim2.fromOffset(12, 4), Size = UDim2.new(1, -90, 0, 20), BackgroundTransparency = 1, Text = r.title,
+				TextColor3 = C.text, TextSize = 15, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, RichText = false }, f)
+			new("TextLabel", { Position = UDim2.fromOffset(12, 24), Size = UDim2.new(1, -24, 0, 18), BackgroundTransparency = 1, Text = r.text,
+				TextColor3 = C.sub, TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd, RichText = false }, f)
+			if r.left and r.left > 0.5 then
+				new("TextLabel", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 4), Size = UDim2.fromOffset(70, 20), BackgroundTransparency = 1,
+					Text = ("%d:%02d"):format(math.floor(r.left / 60), math.floor(r.left % 60)), TextColor3 = C.text, TextSize = 14,
+					Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right }, f)
+			end
+			height = height + 50
+		end
+		header(("TOGGLES ON  (%d)"):format(#tog))
+		if #tog == 0 then note("No toggle is on.") end
+		for _, r in ipairs(tog) do
+			local f = add("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = Color3.fromRGB(26, 26, 26), BorderSizePixel = 0 })
+			corner(f, UDim.new(0, 8))
+			new("TextLabel", { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(0.62, -12, 1, 0), BackgroundTransparency = 1, Text = r.name,
+				TextColor3 = C.text, TextSize = 14, Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd, RichText = false }, f)
+			new("TextLabel", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 0), Size = UDim2.new(0.38, -12, 1, 0), BackgroundTransparency = 1,
+				Text = r.page and (r.tab .. " > " .. r.page) or r.tab, TextColor3 = Color3.fromRGB(150, 150, 150), TextSize = 12, Font = Enum.Font.Gotham,
+				TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd, RichText = false }, f)
+			height = height + 32
+		end
+		panel.Size = UDim2.fromOffset(PANEL_W, math.min(height, MAX_H))
+	end
+
+	local function close()
+		if not open then return end
+		open = false
+		lastSig = nil
+		TweenService:Create(chev, TweenInfo.new(0.25), { Rotation = 0 }):Play()
+		TweenService:Create(btnStroke, TweenInfo.new(0.2), { Color = C.stroke }):Play()
+		local pn, ct = panel, catcher
+		panel, catcher, scroll = nil, nil, nil
+		if ct then ct:Destroy() end
+		if pn then
+			local sc = pn:FindFirstChildOfClass("UIScale")
+			if sc then TweenService:Create(sc, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.92 }):Play() end
+			TweenService:Create(pn, TweenInfo.new(0.15), { BackgroundTransparency = 1 }):Play()
+			task.delay(0.16, function() pn:Destroy() end)
+		end
+		if closeOpenDropdown == close then closeOpenDropdown = nil end
+	end
+	local function openList()
+		if open then return end
+		if closeOpenDropdown then closeOpenDropdown() end   -- (only one dropdown at a time)
+		open = true
+		closeOpenDropdown = close
+		catcher = new("TextButton", { Size = UDim2.fromOffset(WINDOW_W, WINDOW_H), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 49, Active = true }, window)
+		panel = new("Frame", {
+			Name = "ActiveListPanel", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(1315, 58), Size = UDim2.fromOffset(PANEL_W, 120),
+			BackgroundColor3 = Color3.fromRGB(20, 20, 20), BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = 50,
+		}, window)
+		corner(panel, UDim.new(0, 14))
+		stroke(panel, C.stroke, 1, 0.2)
+		local sc = new("UIScale", { Scale = 0.92 }, panel)
+		TweenService:Create(sc, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		scroll = new("ScrollingFrame", {
+			Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 1, -16), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+			ScrollBarImageColor3 = C.stroke, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 51,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+		}, panel)
+		new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
+		new("UIPadding", { PaddingRight = UDim.new(0, 4) }, scroll)
+		-- (the rows made later need to sit above the panel)
+		scroll.DescendantAdded:Connect(function(d) if d:IsA("GuiObject") then d.ZIndex = 52 end end)
+		TweenService:Create(chev, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = 180 }):Play()
+		TweenService:Create(btnStroke, TweenInfo.new(0.2), { Color = C.accent }):Play()
+		catcher.MouseButton1Click:Connect(close)
+		lastSig = nil
+		render()
+	end
+	btn.MouseButton1Click:Connect(function()
+		flame(btn, 0.6)
+		if open then close() else openList() end
+	end)
+
+	task.spawn(function()
+		while alive do
+			pcall(function()
+				local n = #activeToggles()
+				local t = "Active: " .. n
+				if btn.Text ~= t then btn.Text = t end
+				if open then render() end
+			end)
+			task.wait(1)
+		end
+	end)
+	table.insert(cleanupHooks, function() open = false end)
+end
 ------------------------------------------------------------------ OPENING ANIMATION
 -- NOW: a small "Verified" card pops in (check ring, bar fills to 100 %), then it GROWS into the full hub (see playSeedCard).
 --      Coming from the WORST key loader, the hub grows out of the loader's own card instead.
