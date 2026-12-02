@@ -3585,6 +3585,8 @@ do
 				if not (hum and hum.Health > 0) then return false end
 				if isSlow(hum) then return true end
 				if UserInputService:GetFocusedTextBox() then return false end   -- (a key press would be typed into the box)
+				-- PHONE: the W/R tap didn't switch last time (and the Keypad 1 key never does, it only hides the joystick) - not again for 10 min
+				if SPTS.onPhone() and os.clock() < (SPTS.phoneWalkOff or 0) then return false end
 				local rem = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvent")
 				if rem and walkKeySeen ~= SPTS.WALK_KEY.Name then
 					pcall(function() rem:FireServer({ "Register_Hotkey_Request", SPTS.WALK_KEY, "WalkRunToggle" }) end)
@@ -3593,8 +3595,12 @@ do
 				end
 				for i = 1, 3 do   -- (the key TOGGLES: after a press the hub waits to see the change before it presses again)
 					-- phone: tap the W/R button (tries 1 and 2); otherwise / after that the key (3rd try on a PC: keypress instead)
-					local tapped = SPTS.onPhone() and i <= 2 and SPTS.tapWalkRun()
-					if not tapped then pressKey(SPTS.WALK_KEY, i == 3) end
+					if SPTS.onPhone() then
+						if i > 2 then break end   -- (phone: taps only, no keyboard)
+						SPTS.tapWalkRun()
+					else
+						pressKey(SPTS.WALK_KEY, i == 3)
+					end
 					local t0 = os.clock()
 					while alive and os.clock() - t0 < 1.2 do
 						if isSlow(hum) then
@@ -3605,7 +3611,8 @@ do
 						task.wait(0.1)
 					end
 				end
-				SPTS.log("info", "Couldn't switch to Walk after 3 presses - flying anyway.")
+				if SPTS.onPhone() then SPTS.phoneWalkOff = os.clock() + 600 end
+				SPTS.log("info", "Couldn't switch to Walk after 3 presses - flying anyway." .. (SPTS.onPhone() and " (phone: not trying again for 10 minutes)" or ""))
 				return false
 			end
 			-- BACK TO RUN: when Auto Train is turned off, the Walk the hub switched on is switched off again (same key press).
@@ -3618,8 +3625,12 @@ do
 				if not isSlow(hum) then hubWalk = false return end   -- (already running)
 				if UserInputService:GetFocusedTextBox() then return end
 				for i = 1, 3 do
-					local tapped = SPTS.onPhone() and i <= 2 and SPTS.tapWalkRun()
-					if not tapped then pressKey(SPTS.WALK_KEY, i == 3) end
+					if SPTS.onPhone() then
+						if i > 2 then break end
+						SPTS.tapWalkRun()
+					else
+						pressKey(SPTS.WALK_KEY, i == 3)
+					end
 					local t0 = os.clock()
 					while alive and os.clock() - t0 < 1.2 do
 						if not isSlow(hum) then
