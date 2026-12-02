@@ -23,7 +23,7 @@ local SPECIAL_NAMES = {
 	["thenewasaiya"] = true,
 	["silentlydree"] = true,
 	["w_testsa"] = true,
-	["izzgod"] = true,         -- Aiz 1st account
+	["aizzgod"] = true,         -- Aiz 1st account
 	["aizukixzc"] = true,      -- Aiz 2nd account
 }
 
