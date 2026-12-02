@@ -24,6 +24,7 @@ local SPECIAL_IDS = {
 	[12092539693] = true, -- thenewasaiya
 	[5492444354] = true, -- Alex
 	[12095382553] = true, -- W_Testsa
+	[8147508129] = true, -- W_Testsa
 }
 
 
