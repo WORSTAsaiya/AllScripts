@@ -3419,6 +3419,16 @@ do
 			function SPTS.tapWalkRun()
 				local pg = player:FindFirstChild("PlayerGui")
 				if not pg then return false end
+				-- the game's own Walk/Run hotkey button: firing its signals switches Walk/Run (tested on Arceus: WalkSpeed 109 -> 10)
+				local sg0 = pg:FindFirstChild("ScreenGui")
+				local hk = sg0 and sg0:FindFirstChild("NewHotkey_Frame")
+				local wr = hk and hk:FindFirstChild("WalkRunToggle")
+				if wr and wr:IsA("GuiButton") and typeof(firesignal) == "function" then
+					for _, sig in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up" }) do
+						pcall(function() firesignal(wr[sig]) end)
+					end
+					return true
+				end
 				for _, d in ipairs(pg:GetDescendants()) do
 					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text == "W/R" and d.Visible and d.AbsoluteSize.X > 0 then
 						local sg = d:FindFirstAncestorOfClass("ScreenGui")
