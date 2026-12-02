@@ -2761,9 +2761,9 @@ end
 -- MOVE COVER: a plain black screen (no specs, 3D stays on) that hides how Auto Train moves you. SPTS.coverOn() makes the screen
 -- black (and waits until it is), SPTS.coverOff() brings it back. Auto Train uses it around every move to a training spot:
 -- on BEFORE the take-off, off after the move (and the landing). Death Grind: every trip (to the rest spot and back) is covered.
--- SPTS.coverMoves = false switches it off. It sits under the hub window, like the Black Screen. Safety: it never stays more than 90 s.
+-- SPTS.coverMoves = true switches it off. It sits under the hub window, like the Black Screen. Safety: it never stays more than 90 s.
 do
-	SPTS.coverMoves = false
+	SPTS.coverMoves = true
 	local cover, token = nil, 0
 	function SPTS.coverOn(maxSecs)   -- maxSecs = the safety time (default 90 s; Hunt asks for longer)
 		if not (SPTS.coverMoves and alive) then return end
