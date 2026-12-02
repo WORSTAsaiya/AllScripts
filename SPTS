@@ -2153,6 +2153,10 @@ local TAB_SCRIPTS = {
 			local run = 0
 			local function pulse()
 				pcall(function()
+					if SPTS.onPhone and SPTS.onPhone() then   -- (phone: a touch in the far corner; a mouse would hide the joystick + jump button)
+						SPTS.touchTap(3, 3)
+						return
+					end
 					local VIM = game:GetService("VirtualInputManager")
 					local cam = workspace.CurrentCamera
 					local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
@@ -3102,8 +3106,15 @@ do
 							hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 							if not hrp or SPTS.tpHeld() then return end   -- (died / respawned meanwhile)
 						end
+						-- ALWAYS FLY OFF: one jump first, the teleport happens in the air
+						if not SPTS.flyAlways and SPTS.jumpOnce then
+							SPTS.jumpOnce()
+							hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+							if not hrp or SPTS.tpHeld() then SPTS.flyHoldUntil = 0 return end
+						end
 						hrp.AssemblyLinearVelocity = Vector3.zero
 						SPTS.moveTo("Auto Train spot", hrp, spot, false)
+						SPTS.flyHoldUntil = 0   -- (the tools may come back now)
 						-- chain: on right after the move (still in the air), THEN land with Space (the chain stays on)
 						if chainTrip and SPTS.chainOnNow then
 							local ch2 = player.Character
@@ -3372,10 +3383,54 @@ do
 				return jb.AbsolutePosition + jb.AbsoluteSize / 2 + inset
 			end
 
+			-- ON A PHONE: any injected KEYBOARD press makes Roblox switch to keyboard controls and HIDE the touch controls (the jump
+			-- button vanishes). So on a phone the hub avoids keyboard presses: W / S = Humanoid:Move, Space = a tap on the jump button,
+			-- Walk / Run = a tap on the game's own W/R button.
+			function SPTS.onPhone()
+				if not UserInputService.TouchEnabled then return false end
+				local pg = player:FindFirstChild("PlayerGui")
+				return pg ~= nil and pg:FindFirstChild("TouchGui") ~= nil
+			end
+			-- A MOUSE (the cursor shows) or a KEYBOARD press makes Roblox hide the joystick + jump button. Any touch brings them back,
+			-- so the hub sends one touch in the far top-left corner (nothing is there) after it had to use mouse / keyboard.
+			function SPTS.touchTap(x, y)
+				pcall(function()
+					local vim = game:GetService("VirtualInputManager")
+					vim:SendTouchEvent(9, 0, x, y)
+					task.wait(0.05)
+					vim:SendTouchEvent(9, 2, x, y)
+				end)
+			end
+			-- taps the game's W/R (Walk / Run) button with a real touch. Returns true when the button was found and tapped.
+			function SPTS.tapWalkRun()
+				local pg = player:FindFirstChild("PlayerGui")
+				if not pg then return false end
+				for _, d in ipairs(pg:GetDescendants()) do
+					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text == "W/R" and d.Visible and d.AbsoluteSize.X > 0 then
+						local sg = d:FindFirstAncestorOfClass("ScreenGui")
+						local inset = (sg and sg.IgnoreGuiInset) and Vector2.zero or game:GetService("GuiService"):GetGuiInset()
+						local c = d.AbsolutePosition + d.AbsoluteSize / 2 + inset
+						local ok = pcall(function()
+							local vim = game:GetService("VirtualInputManager")
+							vim:SendTouchEvent(8, 0, c.X, c.Y)
+							task.wait(0.05)
+							vim:SendTouchEvent(8, 2, c.X, c.Y)
+						end)
+						return ok
+					end
+				end
+				return false
+			end
+
 			-- Presses a key like your keyboard would. (Space on a phone = a tap on the jump button. alt = use keypress instead.)
 			local function pressKey(kc, alt)
 				if kc == Enum.KeyCode.Space then
 					local c = SPTS.jumpButtonPos()
+					if not c and SPTS.onPhone() then   -- (the touch controls are hidden: a touch brings them back)
+						SPTS.touchTap(3, 3)
+						task.wait(0.25)
+						c = SPTS.jumpButtonPos()
+					end
 					if c then
 						local okT = pcall(function()
 							local vim = game:GetService("VirtualInputManager")
@@ -3399,6 +3454,7 @@ do
 				if not ok and typeof(keypress) == "function" and typeof(keyrelease) == "function" then
 					keypress(VK[kc.Name]); task.wait(0.05); keyrelease(VK[kc.Name])
 				end
+				if SPTS.onPhone() then SPTS.touchTap(3, 3) end   -- (a key press hid the touch controls: bring them back)
 			end
 
 			-- FLY WHILE MEDITATING (Psychic under 1M PP): meditating while flying gives x10 PP.
@@ -3513,7 +3569,9 @@ do
 					while alive and walkKeySeen ~= SPTS.WALK_KEY.Name and os.clock() - t0 < 3 do task.wait(0.1) end
 				end
 				for i = 1, 3 do   -- (the key TOGGLES: after a press the hub waits to see the change before it presses again)
-					pressKey(SPTS.WALK_KEY, i == 2)   -- (2nd try: keypress instead - some mobile executors ignore the other one)
+					-- phone: tap the W/R button (tries 1 and 2); otherwise / after that the key (3rd try on a PC: keypress instead)
+					local tapped = SPTS.onPhone() and i <= 2 and SPTS.tapWalkRun()
+					if not tapped then pressKey(SPTS.WALK_KEY, i == 3) end
 					local t0 = os.clock()
 					while alive and os.clock() - t0 < 1.2 do
 						if isSlow(hum) then
@@ -3537,7 +3595,8 @@ do
 				if not isSlow(hum) then hubWalk = false return end   -- (already running)
 				if UserInputService:GetFocusedTextBox() then return end
 				for i = 1, 3 do
-					pressKey(SPTS.WALK_KEY, i == 2)
+					local tapped = SPTS.onPhone() and i <= 2 and SPTS.tapWalkRun()
+					if not tapped then pressKey(SPTS.WALK_KEY, i == 3) end
 					local t0 = os.clock()
 					while alive and os.clock() - t0 < 1.2 do
 						if not isSlow(hum) then
@@ -3668,6 +3727,35 @@ do
 				return flying
 			end
 			SPTS.ensureFly = ensureFly
+			-- ALWAYS FLY OFF: the move still starts with ONE jump. Tools come off (Meditate / chain), you jump once (no flying) and the
+			-- teleport happens in the air. The caller sets SPTS.flyHoldUntil = 0 after the move so the tools come back.
+			-- Already flying (the game says so) = nothing to do. Returns true when you left the ground.
+			function SPTS.jumpOnce()
+				local ch = player.Character
+				local hm = ch and ch:FindFirstChildOfClass("Humanoid")
+				if not (hm and hm.Health > 0) then return false end
+				hookFlyStatus()
+				if gameSaysFlying() == true then return true end
+				SPTS.flyHoldUntil = os.clock() + 4   -- (hands stay empty until the move is done)
+				pcall(function() hm:UnequipTools() end)
+				task.wait(0.3)
+				pressKey(Enum.KeyCode.Space)   -- (phone: a tap on the jump button)
+				local up = false
+				local t0 = os.clock()
+				while alive and os.clock() - t0 < 0.6 do
+					if hm.FloorMaterial == Enum.Material.Air then up = true break end
+					task.wait(0.03)
+				end
+				if not up then   -- the press didn't lift you: a plain jump
+					pcall(function() hm:ChangeState(Enum.HumanoidStateType.Jumping) end)
+					t0 = os.clock()
+					while alive and os.clock() - t0 < 0.6 do
+						if hm.FloorMaterial == Enum.Material.Air then up = true break end
+						task.wait(0.03)
+					end
+				end
+				return up
+			end
 			-- LAND AFTER THE MOVE: called right after Auto Train's move to a spot. Lands you if the hub flew you there
 			-- (one Space press, up to 3 tries). Death Grind: while it is resting at the lower spot (SPTS.dgRest) it stays in the air
 			-- and only lands after the move to the death spot.
@@ -3999,7 +4087,33 @@ do
 			local STEER = 1      -- studs: further than this in front of / behind the spot -> only the key that walks you back is tapped
 			local LEASH = 4      -- studs: further than this from the spot -> put back on the spot right away
 			local MOVE_VK = { W = 0x57, S = 0x53, Space = 0x20 }
+			local touchHeld, touchBound = { W = false, S = false }, false
+			local function touchMoveStep()
+				local c = player.Character
+				local h = c and c:FindFirstChildOfClass("Humanoid")
+				if not h then return end
+				local z = (touchHeld.W and -1 or 0) + (touchHeld.S and 1 or 0)
+				if z ~= 0 then h:Move(Vector3.new(0, 0, z), true) end   -- (camera-relative, applied after the game's own controls every frame)
+			end
 			local function keyState(kc, down)
+				if SPTS.onPhone() then   -- (phone: no keyboard presses, they hide the jump button)
+					local n = kc.Name
+					if n == "W" or n == "S" then
+						touchHeld[n] = down
+						if down and not touchBound then
+							touchBound = true
+							pcall(function() game:GetService("RunService"):BindToRenderStep("WORSTTouchMove", Enum.RenderPriority.Input.Value + 1, touchMoveStep) end)
+						end
+						if not (touchHeld.W or touchHeld.S) and touchBound then
+							touchBound = false
+							pcall(function() game:GetService("RunService"):UnbindFromRenderStep("WORSTTouchMove") end)
+						end
+						return
+					elseif n == "Space" then
+						if down then pressKey(Enum.KeyCode.Space) end
+						return
+					end
+				end
 				local ok = pcall(function() game:GetService("VirtualInputManager"):SendKeyEvent(down, kc, false, game) end)
 				if not ok then
 					local f = down and keypress or keyrelease
@@ -5843,7 +5957,7 @@ do
 	local function aimAt(hrp, pos)
 		hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(pos.X, hrp.Position.Y, pos.Z))
 		local cam = workspace.CurrentCamera
-		if cam and VIM_ok then
+		if cam and VIM_ok and not (SPTS.onPhone and SPTS.onPhone()) then   -- (phone: no mouse, it hides the joystick + jump button)
 			local v, onScreen = cam:WorldToViewportPoint(pos)
 			if onScreen then pcall(function() VIM:SendMouseMoveEvent(v.X, v.Y, game) end) end
 		end
@@ -6094,9 +6208,17 @@ do
 									if not (hrp and hum and hum.Health > 0) or SPTS.tpHeld() then task.wait(0.2) continue end   -- (died / respawned meanwhile)
 								end
 							end
+							if not SPTS.flyAlways and SPTS.jumpOnce then   -- (Always Fly off: one jump, then the teleport in the air)
+								SPTS.jumpOnce()
+								char = player.Character
+								hrp = char and char:FindFirstChild("HumanoidRootPart")
+								hum = char and char:FindFirstChildOfClass("Humanoid")
+								if not (hrp and hum and hum.Health > 0) or SPTS.tpHeld() then SPTS.flyHoldUntil = 0 task.wait(0.2) continue end
+							end
 							hrp.AssemblyLinearVelocity = Vector3.zero
 							SPTS.moveTo("Hunt to target", hrp, CFrame.lookAt(start, Vector3.new(spot.Position.X, start.Y, spot.Position.Z)), false)
 							hum:MoveTo(spot.Position)
+							SPTS.flyHoldUntil = 0
 							SPTS.coverOff()   -- (arrived: the fight is shown)
 							SPTS.huntWalkUntil = os.clock() + 3   -- (max 3 s of walking, then it fights anyway)
 							cache, hits, lastHp, arrivedAt = nil, {}, nil, os.clock()
