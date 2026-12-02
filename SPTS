@@ -13,17 +13,18 @@
 --// =====================================================================================================
 
 ------------------------------------------------------------------ SPECIAL USERS
--- These user ids see the [Main] tab as [Special] (Fist Weight + Body Chains Main Trains).
--- Add one:    put  [123456789] = true,  on its own line inside the { }
+-- These usernames (the real Roblox username, not the display name; any capitals) see the [Main] tab as [Special] (Fist Weight + Body Chains Main Trains).
+-- Add one:    put  ["username"] = true,  on its own line inside the { }   (write it in small letters)
 -- Remove one: delete its line
-local SPECIAL_IDS = {
-	[12016716808] = true, -- Test Account
-	[1147205466] = true, -- Elmo
-	[1338290254] = true, -- SUKONTEE19
-	[12093140181] = true, -- Main Account WORST_URON
-	[12092539693] = true, -- thenewasaiya
-	[5492444354] = true, -- Alex
-	[12095382553] = true, -- W_Testsa
+local SPECIAL_NAMES = {
+	["875387548"] = true,      -- Test Account
+	["elme0115"] = true,       -- Elmo
+	["worst_uron"] = true,     -- Main Account
+	["thenewasaiya"] = true,
+	["silentlydree"] = true,
+	["w_testsa"] = true,
+	["izzgod"] = true,         -- Aiz 1st account
+	["aizukixzc"] = true,      -- Aiz 2nd account
 }
 
 
@@ -148,7 +149,7 @@ SPTS.SUB_BY_MAIN = {
 	Fist = { "Fist Strength", "Movement/Jump", "None" },   -- Fist Strength shows grey (it's already the Main Train)
 }
 -- SPECIAL: these user ids see the [Main] tab as [Special]: everything is the same, only the Main / Sub Train lists change.
-SPTS.SPECIAL = SPECIAL_IDS[player.UserId] == true   -- (the list is at the very top of the script)
+SPTS.SPECIAL = SPECIAL_NAMES[player.Name:lower()] == true   -- (the list is at the very top of the script)
 SPTS.SPECIAL_MODES = { "Fist Strength", "Fist Weight", "Body Toughness", "Body Chains", "Psychic", "Movement Speed", "Jump Power" }
 -- [Special] Main Train -> the training it really is (its spots / stat)
 SPTS.SPECIAL_MAIN = {
@@ -850,7 +851,7 @@ end
 icon(window, "logo", "", 56, 52, 60) -- only shows if an image id is set
 
 label(window, 'WORST •<font color="rgb(170,170,170)">Super Power Training Sim</font>', 108, 39, 33, C.text, Enum.Font.GothamBold)
-SPTS.subtitle = label(window, SPECIAL_IDS[player.UserId] and "Special" or "Ultimate", 108, 72, 19, C.sub, Enum.Font.Gotham)   -- (Special users see "Special"; Hunt key users see the time left)
+SPTS.subtitle = label(window, SPECIAL_NAMES[player.Name:lower()] and "Special" or "Ultimate", 108, 72, 19, C.sub, Enum.Font.Gotham)   -- (Special users see "Special"; Hunt key users see the time left)
 
 local minLabel = label(window, "—", 1347, 37, 20, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
 minLabel.Size = UDim2.fromOffset(40, 30)
@@ -1186,7 +1187,7 @@ local navItems = {
 	{ "Logs",       "logs",       "📝", 577 },
 	{ "Settings",   "settings",   "⚙", 640 },   -- next tab = previous y + 63
 }
--- the SHOP tab is for Special users only (SPECIAL_IDS at the top). Everyone else: no Shop tab, the tabs under it move up.
+-- the SHOP tab is for Special users only (SPECIAL_NAMES at the top). Everyone else: no Shop tab, the tabs under it move up.
 -- The HUNT tab is there for everyone, but normal users need a Hunt key to open it (see HUNT KEY below).
 -- The PLAYERS tab is gone for everyone: for Special users it's the "Players" page inside the Hunt tab.
 do
@@ -2153,8 +2154,8 @@ local TAB_SCRIPTS = {
 			local run = 0
 			local function pulse()
 				pcall(function()
-					if SPTS.onPhone and SPTS.onPhone() then   -- (phone: a touch in the far corner; a mouse would hide the joystick + jump button)
-						SPTS.touchTap(3, 3)
+					if SPTS.onPhone and SPTS.onPhone() then   -- (phone: a touch; a mouse would hide the joystick + jump button)
+						SPTS.restoreTouch()
 						return
 					end
 					local VIM = game:GetService("VirtualInputManager")
@@ -2767,7 +2768,7 @@ end
 -- on BEFORE the take-off, off after the move (and the landing). Death Grind: every trip (to the rest spot and back) is covered.
 -- SPTS.coverMoves = false switches it off. It sits under the hub window, like the Black Screen. Safety: it never stays more than 90 s.
 do
-	SPTS.coverMoves = false
+	SPTS.coverMoves = true
 	local cover, token = nil, 0
 	function SPTS.coverOn(maxSecs)   -- maxSecs = the safety time (default 90 s; Hunt asks for longer)
 		if not (SPTS.coverMoves and alive) then return end
@@ -3380,7 +3381,8 @@ do
 				if not (jb and jb.Visible and jb.AbsoluteSize.X > 0) then return nil end
 				local sg = jb:FindFirstAncestorOfClass("ScreenGui")
 				local inset = (sg and sg.IgnoreGuiInset) and Vector2.zero or game:GetService("GuiService"):GetGuiInset()
-				return jb.AbsolutePosition + jb.AbsoluteSize / 2 + inset
+				SPTS.jumpPosSeen = jb.AbsolutePosition + jb.AbsoluteSize / 2 + inset   -- (remembered: where to touch when it is hidden)
+				return SPTS.jumpPosSeen
 			end
 
 			-- ON A PHONE: any injected KEYBOARD press makes Roblox switch to keyboard controls and HIDE the touch controls (the jump
@@ -3401,6 +3403,18 @@ do
 					vim:SendTouchEvent(9, 2, x, y)
 				end)
 			end
+			-- the touch that brings the controls back: on the spot where the jump button was last seen (the far corner if never seen)
+			function SPTS.restoreTouch()
+				local c = SPTS.jumpPosSeen
+				if c then SPTS.touchTap(c.X, c.Y) else SPTS.touchTap(3, 3) end
+			end
+			-- one line in the Logs at most every 15 s per topic (so we can see what the hub did on a phone)
+			local noteAt = {}
+			function SPTS.phoneNote(topic, text)
+				if os.clock() - (noteAt[topic] or -99) < 15 then return end
+				noteAt[topic] = os.clock()
+				SPTS.log("info", text)
+			end
 			-- taps the game's W/R (Walk / Run) button with a real touch. Returns true when the button was found and tapped.
 			function SPTS.tapWalkRun()
 				local pg = player:FindFirstChild("PlayerGui")
@@ -3419,6 +3433,7 @@ do
 						return ok
 					end
 				end
+				SPTS.phoneNote("walkbtn", "Phone: the W/R button was not found on screen - Walk/Run uses the keyboard key instead (that hides the joystick for a moment)")
 				return false
 			end
 
@@ -3426,10 +3441,17 @@ do
 			local function pressKey(kc, alt)
 				if kc == Enum.KeyCode.Space then
 					local c = SPTS.jumpButtonPos()
-					if not c and SPTS.onPhone() then   -- (the touch controls are hidden: a touch brings them back)
-						SPTS.touchTap(3, 3)
-						task.wait(0.25)
-						c = SPTS.jumpButtonPos()
+					if not c and SPTS.onPhone() then   -- (the touch controls are hidden: a touch brings them back; wait up to 1.5 s for them)
+						for tries = 1, 10 do
+							if tries % 3 == 1 then SPTS.restoreTouch() end
+							task.wait(0.15)
+							c = SPTS.jumpButtonPos()
+							if c then break end
+						end
+						if not c then
+							SPTS.phoneNote("jump", "Phone: the jump button is hidden and didn't come back - no jump (a keyboard Space would hide the controls again)")
+							return
+						end
 					end
 					if c then
 						local okT = pcall(function()
@@ -3445,6 +3467,7 @@ do
 					keypress(VK[kc.Name]); task.wait(0.05); keyrelease(VK[kc.Name])
 					return
 				end
+				if SPTS.onPhone() then SPTS.phoneNote("key" .. kc.Name, "Phone: sent the keyboard key " .. kc.Name .. " (the joystick + jump button hide until the next touch)") end
 				local ok = pcall(function()
 					local vim = game:GetService("VirtualInputManager")
 					vim:SendKeyEvent(true, kc, false, game)
@@ -3454,7 +3477,7 @@ do
 				if not ok and typeof(keypress) == "function" and typeof(keyrelease) == "function" then
 					keypress(VK[kc.Name]); task.wait(0.05); keyrelease(VK[kc.Name])
 				end
-				if SPTS.onPhone() then SPTS.touchTap(3, 3) end   -- (a key press hid the touch controls: bring them back)
+				if SPTS.onPhone() then SPTS.restoreTouch() end   -- (a key press hid the touch controls: bring them back)
 			end
 
 			-- FLY WHILE MEDITATING (Psychic under 1M PP): meditating while flying gives x10 PP.
