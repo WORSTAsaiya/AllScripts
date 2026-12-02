@@ -2761,9 +2761,9 @@ end
 -- MOVE COVER: a plain black screen (no specs, 3D stays on) that hides how Auto Train moves you. SPTS.coverOn() makes the screen
 -- black (and waits until it is), SPTS.coverOff() brings it back. Auto Train uses it around every move to a training spot:
 -- on BEFORE the take-off, off after the move (and the landing). Death Grind: every trip (to the rest spot and back) is covered.
--- SPTS.coverMoves = true switches it off. It sits under the hub window, like the Black Screen. Safety: it never stays more than 90 s.
+-- SPTS.coverMoves = false switches it off. It sits under the hub window, like the Black Screen. Safety: it never stays more than 90 s.
 do
-	SPTS.coverMoves = true
+	SPTS.coverMoves = false
 	local cover, token = nil, 0
 	function SPTS.coverOn(maxSecs)   -- maxSecs = the safety time (default 90 s; Hunt asks for longer)
 		if not (SPTS.coverMoves and alive) then return end
@@ -3361,10 +3361,9 @@ do
 			function SPTS.jumpButtonPos()
 				if not UserInputService.TouchEnabled then return nil end
 				local pg = player:FindFirstChild("PlayerGui")
-				local tg = pg and pg:FindFirstChild("TouchGui")
-				if not tg then return nil end
+				if not pg then return nil end
 				local jb = nil
-				for _, d in ipairs(tg:GetDescendants()) do
+				for _, d in ipairs(pg:GetDescendants()) do
 					if d.Name == "JumpButton" and (d:IsA("ImageButton") or d:IsA("TextButton")) then jb = d break end
 				end
 				if not (jb and jb.Visible and jb.AbsoluteSize.X > 0) then return nil end
@@ -3559,6 +3558,7 @@ do
 				lastTakeoff = os.clock()
 				SPTS.flyHoldUntil = os.clock() + 3   -- (hands stay empty until flying, max 3 s)
 				hum:UnequipTools()
+				SPTS.chainSent = nil   -- (the chain comes off with the tools: it is asked for again once you are flying)
 				task.wait(0.3)
 				pressKey(Enum.KeyCode.Space)
 				task.wait(SPTS.jumpButtonPos() and 0.42 or 0.3)   -- (on a phone the second tap comes a bit later, like a finger)
@@ -3623,7 +3623,13 @@ do
 				return not SPTS.MODE_STAT[m]                                       -- (Movement Speed / Jump Power: no)
 					and not (SPTS.SUB_FOR[m] and SPTS.subMoves() and not SPTS.belowMin)  -- (the W / S + jump Sub Train: no)
 					and SPTS.belowMin ~= "Body Toughness"                          -- (push-ups: no)
-					and (forMove or not SPTS.chainActive(m))                       -- (a BT chain: no staying in the air, but it flies around a move)
+			end
+			-- STAY FLYING for the BT chain and for Meditate: the chain / Meditate go on while you are already in the air (that works), so
+			-- there is no landing after the move, and the flight stays on while that training runs. (Needs Auto Train + Always Fly.)
+			function SPTS.stayFlyNow()
+				if not alwaysWanted(true) then return false end
+				if SPTS.chainActive(SPTS.mainTrain) then return true end
+				return SPTS.holdsMeditate ~= nil and SPTS.holdsMeditate() == true
 			end
 			-- FLY BEFORE MOVING: before Auto Train moves you to a training spot (also the Death Grind trips back to it), it first gets
 			-- you in the air - up to `tries` take-offs. Already flying = nothing to do. All tries failed = the move happens anyway
@@ -3667,6 +3673,7 @@ do
 			-- and only lands after the move to the death spot.
 			function SPTS.landNow(keepTool)
 				if flyBusy or not hubFlew then return end
+				if SPTS.stayFlyNow() then return end   -- (chain / Meditate training: stay in the air)
 				local ch = player.Character
 				local hm = ch and ch:FindFirstChildOfClass("Humanoid")
 				if not (hm and hm.Health > 0) then return end
@@ -3687,7 +3694,7 @@ do
 						local jf, pp = sptsStat("JF"), sptsStat("PP")
 						-- Fly needs 10K Jump Force (the game's message) and 10K Psychic Power (the SPTS wiki)
 						local psyCase = (SPTS.flyPsy and SPTS.psyBelowAt and os.clock() - SPTS.psyBelowAt < 3) and true or false
-						local alwaysCase = SPTS.flyStay and alwaysWanted()   -- (off: flight is only around the moves, see ensureFly / landNow)
+						local alwaysCase = (SPTS.flyStay or SPTS.stayFlyNow()) and alwaysWanted()   -- (off: flight is only around the moves, see ensureFly / landNow)
 						local unlocked = SPTS.flyUnlocked()
 						if not unlocked and not SPTS.flyLockLogged and ((SPTS.flyAlways and on) or psyCase) then
 							SPTS.flyLockLogged = true
@@ -3796,6 +3803,7 @@ do
 				return TOOL_KEY[mode], mode == "Psychic"
 			end
 
+			function SPTS.holdsMeditate() local k = keyFor(SPTS.mainTrain) return k == Enum.KeyCode.Three end
 			-- DUMBBELL ([Special] only): the dumbbell ("Fist Training2") is the only tool in your hand, then "FistWeight_Request" n
 			-- starts Weight n. (Fist Weight main / Body Toughness + Fist Weight Sub Train.) Two tools at once is gone: the chain and
 			-- Meditate are always held on their own. The request waits for the game's answer and is sent again when it doesn't
