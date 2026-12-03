@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "estimate-check 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "webhook 4"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -307,7 +307,11 @@ SPTS.SPOTS = {
 SPTS.RESPAWN_HOLD = 2
 SPTS.respawnHoldUntil = 0
 player.CharacterAdded:Connect(function() SPTS.respawnHoldUntil, SPTS.afterRespawn = os.clock() + SPTS.RESPAWN_HOLD, true end)
-function SPTS.tpHeld() return os.clock() < SPTS.respawnHoldUntil end
+-- IDLE (Anti Report > Wait After Player Death): while SPTS.idleUntil is in the future the hub does nothing - no teleports, no W / S taps,
+-- no Auto Kill - everything that waits for tpHeld() waits. SPTS.idleLeft() = seconds left.
+SPTS.idleUntil = 0
+function SPTS.idleLeft() return math.max(0, (SPTS.idleUntil or 0) - os.clock()) end
+function SPTS.tpHeld() return os.clock() < SPTS.respawnHoldUntil or os.clock() < (SPTS.idleUntil or 0) end
 local SPTS_STAT_NAME = { MS = "Movement Speed", JF = "Jump Force", FS = "Fist Strength", BT = "Body Toughness", PP = "Psychic Power" }
 
 -- current value of one stat ("JF", "MS" ...) or nil
@@ -1176,7 +1180,8 @@ local navItems = {
 	{ "Wiki",       "wiki",       GAME_ICONS.rank, 451 },
 	{ "Players",    "players",    "👥", 514 },
 	{ "Logs",       "logs",       "📝", 577 },
-	{ "Settings",   "settings",   "⚙", 640 },   -- next tab = previous y + 63
+	{ "Webhook",    "webhook",    "🔔", 640 },
+	{ "Settings",   "settings",   "⚙", 703 },   -- next tab = previous y + 63
 }
 -- the SHOP tab is for Special users (= everyone now).
 -- The HUNT tab is there for everyone, but normal users need a Hunt key to open it (see HUNT KEY below).
@@ -2249,7 +2254,7 @@ local TAB_SCRIPTS = {
 	-- ANTI REPORT: everything about staying safe from other players
 	{ name = "Anti Report", entries = (function()
 		local deathOn, avoidOn, ignoreFriends = false, false, true
-		local radius, resetMin, maxHops = 100, 10, 6
+		local radius, resetMin, maxHops, idleMin = 100, 10, 6, 5
 		local HOPS_FILE = "antireport_hops.txt"
 		local hopTimes, deaths, friendCache = {}, {}, {}
 		local readyAt = os.clock() + 6   -- after a hop the new server gets a few seconds to load before any check
@@ -2369,7 +2374,12 @@ local TAB_SCRIPTS = {
 				deaths = keep
 				deaths[#deaths + 1] = now
 				if #deaths >= 2 then
+					SPTS.idleUntil = 0
 					safeHop("died to " .. who .. " twice")
+				elseif idleMin > 0 then
+					-- stay where you respawn and do nothing for a while, then go on with what you were doing
+					SPTS.idleUntil = os.clock() + idleMin * 60
+					SPTS.log("info", ("Anti Report: died to %s (1 of 2) - idle where you respawn for %d min, then back to work"):format(who, idleMin))
 				else
 					SPTS.log("info", ("Anti Report: died to %s (1 of 2) - going back once"):format(who))
 				end
@@ -2399,11 +2409,55 @@ local TAB_SCRIPTS = {
 			end
 		end)
 
+		-- ANTI STAFF: you got moved a long way, the hub didn't do it and you didn't die = a staff member teleported you.
+		-- The hub stays completely still (idle) for the chosen time, then goes on with what it was doing.
+		local staffOn, staffMin, staffDist = false, 30, 100
+		do
+			local lastP, spawnedAt = nil, os.clock()
+			connect(player.CharacterAdded, function() lastP, spawnedAt = nil, os.clock() end)
+			connect(game:GetService("RunService").Heartbeat, function(dt)
+				local c = player.Character
+				local hrp = c and c:FindFirstChild("HumanoidRootPart")
+				local hm = c and c:FindFirstChildOfClass("Humanoid")
+				if not (hrp and hm) or hm.Health <= 0 then lastP = nil return end
+				local pos = hrp.Position
+				local prev = lastP
+				lastP = pos
+				if not staffOn or not prev or os.clock() - spawnedAt < 12 then return end
+				local d = (pos - prev).Magnitude
+				local expected = hrp.AssemblyLinearVelocity.Magnitude * math.min(dt, 0.2) * 1.5
+				if d > staffDist and d > expected + 20 and os.clock() - (SPTS.lastHubTp or -999) > 2 and not SPTS.tpHeld() then
+					SPTS.idleUntil = os.clock() + staffMin * 60
+					SPTS.log("info", ("Anti Staff: moved %d studs by something else (not the hub, not a death) - staying still for %d min, then back to work"):format(math.floor(d), staffMin))
+				end
+			end)
+		end
+
 		return {
 			{
+				type = "toggle", name = "Anti Staff", icon = "🕵", default = false,
+				desc = "If something moves you far away and it wasn't the hub and you didn't die, a staff member probably did it: the hub stays completely still for the Staff Idle Time, then goes on.",
+				callback = function(v) staffOn = v == true end,
+			},
+			{
+				type = "slider", name = "Staff Idle Time", icon = "⏳", min = 5, max = 120, default = 30, step = 5, suffix = " min",
+				desc = "How long the hub stays still after a staff teleport.",
+				callback = function(v) staffMin = tonumber(v) or staffMin end,
+			},
+			{
+				type = "slider", name = "Staff Teleport Distance", icon = "📏", min = 30, max = 500, default = 100, step = 10, suffix = " studs",
+				desc = "How far you must be moved in one moment to count as a teleport. Lower = catches more, but the game's own teleports may count too.",
+				callback = function(v) staffDist = tonumber(v) or staffDist end,
+			},
+			{
 				type = "toggle", name = "Hop After 2 Player Deaths", icon = "💀", default = false,
-				desc = "Die to a player once: you go back to training. Die to a player again within the reset time: the hub hops servers (same Server Count).",
+				desc = "Die to a player once: you idle where you respawn (see Idle After Player Death), then go on. Die to a player again within the reset time: the hub hops servers (same Server Count).",
 				callback = function(v) deathOn = v == true; table.clear(deaths) end,
+			},
+			{
+				type = "slider", name = "Idle After Player Death", icon = "🧘", min = 0, max = 15, default = 5, step = 1, suffix = " min",
+				desc = "After a player kills you: stay where you respawn and do nothing for this long (no moving, no training, no Auto Kill), then go on. 0 = go back right away.",
+				callback = function(v) idleMin = tonumber(v) or idleMin end,
 			},
 			{
 				type = "slider", name = "Death Reset Time", icon = "⏱", min = 1, max = 60, default = 10, step = 1, suffix = " min",
@@ -2734,7 +2788,7 @@ do
 			saveFile()
 		end,
 	}
-	local DASH_PAGE = { name = "Dashboard", entries = {
+	local DASH_PAGE = { name = "Website", entries = {
 		connEntry,
 		siteEntry,
 		discEntry,
@@ -2750,7 +2804,211 @@ do
 		flag("logs", "Send Logs", "📝", "Shows this hub's Logs on the dashboard."),
 		flag("map", "Send Live Map", "🗺", "Shows a live map around you on the dashboard: where you are, the NPCs and the players near you, and your health."),
 	} }
-	table.insert(TAB_SCRIPTS.Settings.pages, DASH_PAGE)
+	---------------------------------------------------------------- WEBHOOK > Discord
+	-- Sends SHORT digests to the Discord webhook link YOU paste (nowhere else). Events are counted and sent together,
+	-- like "died at training area - 10x". The link stays on this computer (webhook_<UserId>.json), never goes to the phone dashboard.
+	local DISCORD_PAGE
+	do
+		local WH = { url = nil, on = {}, every = 5, sumEvery = 30, counts = {}, order = {}, lastSend = os.clock(), lastSum = os.clock(), busy = false }
+		local WFILE = "webhook_" .. tostring(player.UserId) .. ".json"
+		local statusEntry, urlEntry
+		local WH_AVATAR = ""   -- direct link to the W picture (png). Empty = Discord uses the picture set on the webhook itself.
+		local NO_URL = "No webhook link yet. Paste your Discord webhook link in the box below."
+
+		local function setStatus(text)
+			if statusEntry and statusEntry._desc then statusEntry._desc.Text = text end
+		end
+		-- only real Discord webhook links are accepted (the query part is cut off)
+		local function cleanUrl(u)
+			u = tostring(u or ""):gsub("%s", ""):gsub("%?.*$", "")
+			for _, host in ipairs({ "discord%.com", "discordapp%.com" }) do
+				local rest = u:match("^https://" .. host .. "/api/webhooks/(.+)$") or u:match("^https://[%w]+%." .. host .. "/api/webhooks/(.+)$")
+				if rest and rest:match("^%d+/[%w_%-]+$") then return u end
+			end
+			return nil
+		end
+		local function saveUrl()
+			pcall(Store.write, WFILE, HttpService:JSONEncode({ url = WH.url }))
+		end
+		do
+			local raw = Store.read(WFILE)
+			local ok, d = pcall(function() return raw and HttpService:JSONDecode(raw) end)
+			if ok and type(d) == "table" and cleanUrl(d.url) then WH.url = cleanUrl(d.url) end
+		end
+
+		-- one POST to the user's webhook. returns ok, message, retryLater
+		local function sendRaw(embed)   -- embed = { desc, color, footer }
+			if not WH.url then return false, NO_URL end
+			local req = (syn and syn.request) or http_request or request or (http and http.request) or (fluxus and fluxus.request)
+			if not req then return false, "This executor can't send web requests." end
+			local ok, res = pcall(req, {
+				Url = WH.url, Method = "POST", Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode({
+					username = "WORST - SPTS", avatar_url = (WH_AVATAR ~= "" and WH_AVATAR or nil), allowed_mentions = { parse = {} },
+					embeds = { {
+						author = { name = player.Name },
+						description = tostring(embed.desc or ""):sub(1, 1900),
+						color = embed.color or 0x8A8D93,
+						footer = { text = "WORST - SPTS  |  " .. tostring(embed.footer or "") },
+						timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+					} },
+				}),
+			})
+			if not ok then return false, "No connection to Discord.", true end
+			local code = type(res) == "table" and tonumber(res.StatusCode) or 0
+			if code == 200 or code == 204 then return true end
+			if code == 429 then return false, "Discord says slow down - will try again.", true end
+			if code == 404 or code == 401 then return false, "Discord doesn't know this webhook (deleted?). Paste a new link." end
+			return false, "Discord said " .. tostring(code) .. ".", true
+		end
+
+		local function add(label)
+			if WH.counts[label] == nil then WH.counts[label] = 0 table.insert(WH.order, label) end
+			WH.counts[label] += 1
+		end
+		local function summaryLine()
+			local out = {}
+			if SPTS.getTokens then
+				local ok, v = pcall(SPTS.getTokens)
+				if ok and type(v) == "number" then out[#out + 1] = "Tokens **" .. SPTS.fmt(v) .. "**" end
+			end
+			local S, doing = FX.Status, {}
+			for i = 1, math.min(2, #S.order) do
+				local tx = S.text[S.order[i]]
+				if tx then doing[#doing + 1] = tostring(tx):sub(1, 60) end
+			end
+			if #doing > 0 then out[#out + 1] = "Doing **" .. table.concat(doing, " | ") .. "**" end
+			return #out > 0 and table.concat(out, "\n") or nil
+		end
+		local function flush(force)
+			if WH.busy or not WH.url then return end
+			local sumDue = WH.on.summary and (os.clock() - WH.lastSum >= WH.sumEvery * 60)
+			if #WH.order == 0 and not sumDue then return end
+			WH.busy = true
+			local counts, order = WH.counts, WH.order
+			WH.counts, WH.order = {}, {}
+			local lines, has = {}, {}
+			for _, label in ipairs(order) do
+				has[label] = true
+				lines[#lines + 1] = ("%s **x%d**"):format(label:sub(1, 1):upper() .. label:sub(2), counts[label])
+			end
+			local color, footer = 0x8A8D93, ("last %d min"):format(WH.every)   -- grey = a normal digest
+			if has["main quest finished"] then color = 0x57F287 end            -- green
+			if sumDue then
+				local sl = summaryLine()
+				if sl then
+					lines[#lines + 1] = ""
+					lines[#lines + 1] = sl
+					color, footer = 0x57F287, "summary"
+				end
+			end
+			if has["killed by a player"] or has["safety hop"] then color, footer = 0xED4245, "Anti Report" end   -- red
+			if has["staff teleport"] then color, footer = 0xFAA61A, "Anti Staff" end                              -- amber
+			local ok, msg, retry = sendRaw({ desc = table.concat(lines, "\n"), color = color, footer = footer })
+			if ok then
+				WH.lastSend = os.clock()
+				if sumDue then WH.lastSum = os.clock() end
+				setStatus("Last message sent at " .. os.date("%H:%M") .. ".")
+			else
+				if retry then   -- keep the counts and try again at the next round
+					for _, label in ipairs(order) do
+						if WH.counts[label] == nil then WH.counts[label] = 0 table.insert(WH.order, label) end
+						WH.counts[label] += counts[label]
+					end
+				end
+				WH.lastSend = os.clock()
+				setStatus(msg or "Couldn't send.")
+			end
+			WH.busy = false
+		end
+
+		table.insert(SPTS.logListeners, function(e)
+			if not WH.url then return end
+			local t, on = tostring(e.text), WH.on
+			if e.kind == "death" and t:sub(1, 8) == "You died" then
+				local killer = t:match("^You died %- killed by (.+)$")
+				if killer and Players:FindFirstChild(killer) and on.pk then add("killed by a player")
+				elseif on.died then add(SPTS.huntActive and "died while hunting" or "died at training area") end
+			elseif t:sub(1, 20) == "Anti Report: hopping" then
+				if on.safety then add("safety hop") task.spawn(flush, true) end   -- sent now: the hop ends this server
+			elseif t:sub(1, 11) == "Anti Staff:" then
+				if on.staff then add("staff teleport") task.spawn(flush, true) end
+			elseif t:sub(1, 10) == "Server hop" then
+				if on.hop and not t:find("(Anti Report)", 1, true) then add("server hop") task.spawn(flush, true) end
+			elseif t:sub(1, 9) == "Finished " and t:find(" Quest: ", 1, true) then
+				if t:sub(1, 14) == "Finished Main " then if on.mainq then add("main quest finished") end
+				elseif on.quest then add("quest finished") end
+			elseif t:sub(1, 9) == "Killed a " then
+				if on.hunt then add("hunt kills") end
+			elseif e.kind == "info" and on.err and (t:find("didn't work", 1, true) or t:find("Couldn't", 1, true) or t:find("can't", 1, true)) then
+				add("problems")
+			end
+		end)
+
+		task.spawn(function()
+			task.wait(4)
+			pcall(function() if urlEntry._setText and WH.url then urlEntry._setText(WH.url) end end)
+			setStatus(WH.url and "Ready. Pick what to send with the switches below." or NO_URL)
+			while alive do
+				task.wait(5)
+				if WH.url and os.clock() - WH.lastSend >= WH.every * 60 then pcall(flush, false) end
+			end
+		end)
+
+		local function tog(key, name, icon, desc)
+			return { type = "toggle", name = name, icon = icon, default = false, desc = desc, callback = function(on) WH.on[key] = on == true end }
+		end
+		statusEntry = { type = "info", name = "Status", icon = "📨", desc = WH.url and "Ready. Pick what to send with the switches below." or NO_URL }
+		urlEntry = {
+			type = "input", name = "Webhook Link", icon = "🔗", noSave = true, placeholder = "https://discord.com/api/webhooks/...",
+			desc = "Discord: Server Settings > Integrations > Webhooks > Copy URL. Paste it here, then press Enter. Kept on this computer only.",
+			callback = function(text)
+				text = tostring(text or ""):gsub("%s", "")
+				if text == "" then WH.url = nil saveUrl() setStatus(NO_URL) return end
+				local u = cleanUrl(text)
+				if not u then setStatus("That isn't a Discord webhook link. It starts with https://discord.com/api/webhooks/") return end
+				WH.url = u saveUrl()
+				WH.lastSend = os.clock()
+				setStatus("Link saved. Press Send Test to check it.")
+			end,
+		}
+		DISCORD_PAGE = { name = "Discord", entries = {
+			statusEntry,
+			urlEntry,
+			{
+				type = "button", name = "Send Test", icon = "✉", btnText = "Send", noSave = true,
+				desc = "Sends one short test message to your webhook.",
+				run = function()
+					local ok, msg = sendRaw({ desc = "Test message - it works", color = 0x5865F2, footer = "test" })
+					setStatus(ok and ("Test sent at " .. os.date("%H:%M") .. ".") or (msg or "Couldn't send."))
+					return ok
+				end,
+			},
+			tog("died", "Died", "💀", "Counts your deaths: \"died at training area - 3x\" or \"died while hunting - 2x\"."),
+			tog("pk", "Killed By A Player", "⚔", "Counts the deaths where another player killed you."),
+			tog("safety", "Safety Hop", "🛡", "Anti Report hopped servers. Sent right away."),
+			tog("staff", "Staff Teleport", "🕵", "Anti Staff saw a teleport that wasn't yours. Sent right away."),
+			tog("hop", "Server Hop", "🔀", "Normal server hops (Auto Server Hop / Hop Now). Sent right away."),
+			tog("quest", "Quest Finished", "📜", "Counts finished quests (Daily / Weekly / ...)."),
+			tog("mainq", "Main Quest Finished", "⭐", "Counts finished Main Quests."),
+			tog("hunt", "Hunt Kills", "👊", "Counts the NPCs Auto Kill killed."),
+			tog("err", "Problems", "⚠", "Counts the \"didn't work / can't\" lines from the Logs. Details stay in Logs."),
+			tog("summary", "Status Summary", "📊", "Adds one line with your tokens and what the hub is doing (how often: Summary Every)."),
+			{
+				type = "slider", name = "Send Every", icon = "⏱", min = 1, max = 60, default = 5, step = 1,
+				desc = "How often the counted lines are sent together. Nothing happened = nothing is sent.",
+				format = function(v) return tostring(math.floor(v)) .. " min" end,
+				callback = function(v) WH.every = tonumber(v) or 5 end,
+			},
+			{
+				type = "slider", name = "Summary Every", icon = "⏳", min = 5, max = 180, default = 30, step = 5,
+				desc = "How often the Status Summary line is added (needs Status Summary on).",
+				format = function(v) return tostring(math.floor(v)) .. " min" end,
+				callback = function(v) WH.sumEvery = tonumber(v) or 30 end,
+			},
+		} }
+	end
+	TAB_SCRIPTS.Webhook = { pages = { DISCORD_PAGE, DASH_PAGE } }
 
 	---------------------------------------------------------------- what to send
 	local TAB_ORDER = { "Main", "Stats", "Hunt", "Shop", "Players", "Wiki", "Settings" }
@@ -2763,7 +3021,7 @@ do
 		local names, seen = {}, {}
 		for _, n in ipairs(TAB_ORDER) do if TAB_SCRIPTS[n] then names[#names + 1] = n seen[n] = true end end
 		local rest = {}
-		for n in pairs(TAB_SCRIPTS) do if not seen[n] and n ~= "Home" and n ~= "Logs" then rest[#rest + 1] = n end end
+		for n in pairs(TAB_SCRIPTS) do if not seen[n] and n ~= "Home" and n ~= "Logs" and n ~= "Webhook" then rest[#rest + 1] = n end end
 		table.sort(rest)
 		for _, n in ipairs(rest) do names[#names + 1] = n end
 		local function describe(entry)
@@ -2784,9 +3042,9 @@ do
 				e.sfx = entry.suffix
 			elseif ty == "input" then
 				e.ph = entry.placeholder
-				if entry.name == "Key" and string.find(entry._id, "Dashboard", 1, true) then e.ro = true end
+				if entry.name == "Key" and string.find(entry._id, "Website", 1, true) then e.ro = true end
 			end
-			if string.find(entry._id, "Settings/Dashboard/", 1, true) == 1 then e.ro = true end
+			if string.find(entry._id, "Webhook/Website/", 1, true) == 1 then e.ro = true end
 			return e
 		end
 		local out = {}
@@ -2935,7 +3193,7 @@ do
 		if not byId[c.cid] then buildSchema() end
 		local entry = byId[c.cid]
 		if not entry then return false, "unknown control" end
-		if string.find(c.cid, "Settings/Dashboard/", 1, true) == 1 then return false, "not allowed" end
+		if string.find(c.cid, "Webhook/Website/", 1, true) == 1 then return false, "not allowed" end
 		local ty = entry.type or "button"
 		if c.type ~= ty then return false, "wrong type" end
 		if ty == "toggle" then
@@ -3378,7 +3636,7 @@ end
 -- on BEFORE the take-off, off after the move (and the landing). Death Grind: every trip (to the rest spot and back) is covered.
 -- SPTS.coverMoves = false switches it off. It sits under the hub window, like the Black Screen. Safety: it never stays more than 90 s.
 do
-	SPTS.coverMoves = false
+	SPTS.coverMoves = true
 	local cover, token = nil, 0
 	function SPTS.coverOn(maxSecs)   -- maxSecs = the safety time (default 90 s; Hunt asks for longer)
 		if not (SPTS.coverMoves and alive) then return end
@@ -3760,7 +4018,12 @@ do
 				SPTS.dgRest = false   -- (true only while Death Grind rests at the lower spot: the hub stays in the air until the death spot)
 				-- just respawned: do nothing for RESPAWN_HOLD seconds, then go to the right spot right away
 				if SPTS.tpHeld() then
-					FX.Status.set("equip", "Respawned - waiting a moment before moving")
+					local left = SPTS.idleLeft()
+					if left > 0 then
+						FX.Status.set("equip", ("Idle after a player killed you - back to work in %d:%02d"):format(left // 60, math.floor(left % 60)))
+					else
+						FX.Status.set("equip", "Respawned - waiting a moment before moving")
+					end
 					return
 				end
 				if SPTS.afterRespawn then SPTS.afterRespawn, force = false, true end
@@ -4269,6 +4532,7 @@ do
 			local lastTakeoff = 0
 			local failed, flyBlockedUntil = 0, 0   -- take-offs in a row that didn't fly; after 3 the hub waits 5 minutes
 			local function takeOff(hum, noBlock)   -- noBlock = used by "fly before moving": no 5-minute block, just try again
+				if SPTS.idleLeft() > 0 then return false end   -- (idle = completely still)
 				ensureSlow()   -- (Always Walk: slow first, then the jump)
 				lastTakeoff = os.clock()
 				SPTS.flyHoldUntil = os.clock() + 3   -- (hands stay empty until flying, max 3 s)
@@ -4439,6 +4703,7 @@ do
 					task.wait(0.3)
 					local ok = pcall(function()
 						if flyBusy then return end   -- ("fly before moving" is taking off right now)
+						if SPTS.idleLeft() > 0 then return end   -- (Anti Report / Anti Staff idle: no take-off, no landing, nothing)
 						local jf, pp = sptsStat("JF"), sptsStat("PP")
 						-- Fly needs 10K Jump Force (the game's message) and 10K Psychic Power (the SPTS wiki)
 						local psyCase = (SPTS.flyPsy and SPTS.psyBelowAt and os.clock() - SPTS.psyBelowAt < 3) and true or false
@@ -4604,7 +4869,7 @@ do
 						local w = dualWant
 						local char = player.Character
 						local hum = char and char:FindFirstChildOfClass("Humanoid")
-						if w and (not SPTS.huntActive or SPTS.fistWeight) and hum and hum.Health > 0 and os.clock() >= (SPTS.chainReadyAt or 0)
+						if w and SPTS.idleLeft() <= 0 and (not SPTS.huntActive or SPTS.fistWeight) and hum and hum.Health > 0 and os.clock() >= (SPTS.chainReadyAt or 0)
 							and os.clock() >= (SPTS.flyHoldUntil or 0) then
 							-- anything else in your hand goes back (the Fist tool, push-ups, the chain, Meditate ...)
 							for _, t in ipairs(char:GetChildren()) do
@@ -4649,6 +4914,7 @@ do
 			local CHAIN_KEY = Enum.KeyCode.Five
 			-- the chain only starts when it is IN YOUR HAND first: press 5, then ask for chain n
 			local function chainOnNow(n)
+				if SPTS.idleLeft() > 0 then return end
 				equipKey(CHAIN_KEY)
 				task.wait(0.5)
 				local rem = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvent")
@@ -4656,6 +4922,7 @@ do
 			end
 			SPTS.chainOnNow = chainOnNow   -- (used by the move: chain on right after it, see keepAtSpot)
 			local function holdTool(mode)
+				if SPTS.idleLeft() > 0 then return end   -- (idle = no tool changes)
 				-- (taking off to fly: hands stay empty for a moment, see FLY WHILE MEDITATING)
 				if os.clock() < (SPTS.flyHoldUntil or 0) then return end
 				if os.clock() < (SPTS.chainMoveUntil or 0) then return end   -- (a move with the BT chain is running: see keepAtSpot)
@@ -4781,7 +5048,7 @@ do
 				end
 			end
 			local function wiggleWanted()
-				return SPTS.SUB_FOR[SPTS.mainTrain] and SPTS.subMoves() and not SPTS.belowMin and not SPTS.huntActive
+				return SPTS.SUB_FOR[SPTS.mainTrain] and SPTS.subMoves() and not SPTS.belowMin and not SPTS.huntActive and not SPTS.tpHeld()
 			end
 			-- STEADY CAMERA: while the W / S + jump moving runs, the camera follows a calm invisible point instead of your
 			-- character: the point slides smoothly to where you are and ignores jumps, so the view never shakes.
@@ -4839,9 +5106,13 @@ do
 							-- how far from the spot, and how far in front of it (W walks where the CAMERA looks, S walks back)
 							local hrp = char:FindFirstChild("HumanoidRootPart")
 							local along = 0
+							local farAway = false
 							if hrp and spotCF then
 								local off = hrp.Position - spotCF.Position
 								local flat = Vector3.new(off.X, 0, off.Z)
+								-- NOT AT THE SPOT (just respawned, or a move that hasn't happened yet): no W / S taps at all. With the spot far away the
+								-- steering below taps ONE key all the time ("the button is pressed") and walks you off.
+								if flat.Magnitude > 25 then farAway = true end
 								if flat.Magnitude > LEASH and not SPTS.tpHeld() then   -- drifted too far: back on the spot
 									hrp.AssemblyLinearVelocity = Vector3.zero
 									SPTS.moveTo("Auto Train W/S leash", hrp, spotCF, false)
@@ -4852,7 +5123,9 @@ do
 								if look and look.Magnitude > 0.01 then along = flat:Dot(look.Unit) end
 							end
 							local function tap(kc) keyState(kc, true); task.wait(WIGGLE_HOLD); keyState(kc, false) end
-							if along > STEER then
+							if farAway then
+								task.wait(0.3)
+							elseif along > STEER then
 								tap(Enum.KeyCode.S)          -- too far forward: step back only
 							elseif along < -STEER then
 								tap(Enum.KeyCode.W)          -- too far back: step forward only
@@ -6996,6 +7269,11 @@ do
 							task.wait(0.5)
 							continue
 						end
+					end
+					if SPTS.idleLeft() > 0 then   -- (Anti Report: idle after a player killed you)
+						SPTS.huntActive = false
+						task.wait(0.5)
+						continue
 					end
 					if not SPTS.huntActive then SPTS.huntActive = true end   -- (after a death lock ended: Hunt takes over again)
 					local char = player.Character
@@ -11610,6 +11888,75 @@ local builders = {
 	end,
 }
 
+-- CARD POPUP: click a card (not its toggle / slider / ...) and it opens big: the full name, the FULL description (wrapped, nothing cut
+-- off) and the real control of that card (it is moved into the popup while it is open and goes back to the card when it closes).
+local CardPop = { cur = nil }
+do
+	local TextService = game:GetService("TextService")
+	local function plain(t) return (tostring(t or ""):gsub("<[^>]+>", "")) end
+	function CardPop.close()
+		local c = CardPop.cur
+		if not c then return end
+		CardPop.cur = nil
+		if c.conn then c.conn:Disconnect() end
+		if c.row and c.row.Parent then
+			for _, o in ipairs(c.moved) do if o.Parent == c.panel then o.Parent = c.row end end
+		end
+		c.back:Destroy()
+	end
+	function CardPop.open(row, entry, before)
+		CardPop.close()
+		if closeOpenDropdown then pcall(closeOpenDropdown) end
+		local W = 1066
+		local moved = {}
+		for _, o in ipairs(row:GetChildren()) do if not before[o] then moved[#moved + 1] = o end end
+		local back = new("TextButton", {
+			Name = "CardPopup", Size = UDim2.fromOffset(WINDOW_W, WINDOW_H), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1,
+			Text = "", AutoButtonColor = false, Active = true, ZIndex = 40, BorderSizePixel = 0,
+		}, window)
+		local panel = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 16), Size = UDim2.fromOffset(W, 240),
+			BackgroundColor3 = Color3.fromRGB(16, 16, 16), BorderSizePixel = 0, Active = true, ZIndex = 41,
+		}, back)
+		corner(panel, UDim.new(0, 20))
+		stroke(panel, C.stroke, 1.5)
+		badge(panel, nil, entry.icon or "▶", 48, 42, 48)
+		local nm = label(panel, entry.name or "", 92, 42, 22, C.text, Enum.Font.GothamMedium)
+		nm.Size = UDim2.fromOffset(640, 32)
+		new("Frame", { Position = UDim2.fromOffset(30, 84), Size = UDim2.fromOffset(W - 60, 1), BackgroundColor3 = C.stroke, BackgroundTransparency = 0.4, BorderSizePixel = 0 }, panel)
+		local desc = new("TextLabel", {
+			Position = UDim2.fromOffset(30, 100), Size = UDim2.fromOffset(W - 60, 24), BackgroundTransparency = 1, RichText = true,
+			TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+			TextSize = 18, Font = Enum.Font.Gotham, TextColor3 = C.text, Text = "",
+		}, panel)
+		local close = new("TextButton", {
+			Size = UDim2.fromOffset(110, 34), BackgroundColor3 = FIELD, BorderSizePixel = 0, AutoButtonColor = false,
+			Text = "Close", TextColor3 = C.text, TextSize = 16, Font = Enum.Font.GothamMedium,
+		}, panel)
+		corner(close, UDim.new(0, 10))
+		stroke(close, C.stroke, 1)
+		local function layout()
+			local txt = tostring(entry._desc and entry._desc.Text or entry.desc or "")
+			desc.Text = txt ~= "" and txt or "(no description)"
+			local ok, sz = pcall(function() return TextService:GetTextSize(plain(desc.Text), 18, Enum.Font.Gotham, Vector2.new(W - 60, 5000)) end)
+			local h = (ok and sz.Y or 40) + 6
+			desc.Size = UDim2.fromOffset(W - 60, h)
+			local total = 100 + h + 20 + 34 + 20
+			panel.Size = UDim2.fromOffset(W, math.max(total, 150))
+			close.Position = UDim2.fromOffset(W - 30 - 110, panel.Size.Y.Offset - 20 - 34)
+		end
+		layout()
+		for _, o in ipairs(moved) do o.Parent = panel end
+		local c = { row = row, panel = panel, back = back, moved = moved }
+		if entry._desc then c.conn = entry._desc:GetPropertyChangedSignal("Text"):Connect(layout) end
+		CardPop.cur = c
+		back.MouseButton1Click:Connect(CardPop.close)
+		close.MouseButton1Click:Connect(CardPop.close)
+		tween(back, { BackgroundTransparency = 0.45 }, 0.15)
+		tweenX(panel, { Position = UDim2.new(0.5, 0, 0.5, 0) }, 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	end
+end
+
 -- Builds a tab page from its entries (rows or sub-pages).
 local function buildScriptPage(tabName, entries)
 	local page = pages[tabName]
@@ -11622,6 +11969,8 @@ local function buildScriptPage(tabName, entries)
 			}, list)
 			corner(row, UDim.new(0, 20))
 			stroke(row, C.stroke, 1.5)
+			-- the whole card is a button: a click on it (not on its control) opens the Card popup. It sits first, so the controls are above it.
+			local hit = new("TextButton", { Name = "CardHit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0 }, row)
 
 			badge(row, nil, entry.icon or "▶", 48, 42, 48)
 			label(row, entry.name or "Unnamed", 92, 30, 19, C.text, Enum.Font.GothamMedium)
@@ -11631,6 +11980,8 @@ local function buildScriptPage(tabName, entries)
 			descLabel.Size = UDim2.fromOffset(entry.type == "configsave" and 500 or (entry.type == "info" and 940 or (narrow and 590 or 720)), 24)
 			descLabel.TextTruncate = Enum.TextTruncate.AtEnd
 			entry._desc = descLabel
+			local before = {}
+			for _, o in ipairs(row:GetChildren()) do before[o] = true end
 
 			entry._id = idPrefix .. "/" .. tostring(entry.name or i)
 			entry._row, entry._list, entry._order = row, list, i
@@ -11640,6 +11991,7 @@ local function buildScriptPage(tabName, entries)
 			else
 				warn("[WORST Hub] unknown control type: " .. tostring(entry.type))
 			end
+			hit.MouseButton1Click:Connect(function() CardPop.open(row, entry, before) end)
 		end
 	end
 
@@ -13011,7 +13363,7 @@ local stripToggles = new("TextButton", {
 	Text = "", ZIndex = 71,
 }, strip)
 corner(stripToggles, UDim.new(0, 14))
-new("UIStroke", { Color = C.stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, stripToggles)
+local stripBtnStroke = new("UIStroke", { Color = C.stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, stripToggles)
 local stripToggleText = new("TextLabel", {
 	Position = UDim2.fromOffset(14, 0), Size = UDim2.fromOffset(190, 40), BackgroundTransparency = 1, Text = "Toggles (0)",
 	TextColor3 = C.text, TextSize = 16, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 72,
@@ -13045,10 +13397,11 @@ local stripList = new("ScrollingFrame", {
 	BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 80,
 }, strip)
 corner(stripList, UDim.new(0, 12))
-new("UIStroke", { Color = C.stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, stripList)
+local stripListStroke = new("UIStroke", { Color = C.stroke, Thickness = 1, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, stripList)
 new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 2) }, stripList)
 new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 6) }, stripList)
 local stripOn, stripOpen, stripSig = false, false, nil
+local stripListH, stripAnimUntil = 40, 0
 
 local function stripDuration(sec)
 	sec = math.floor(sec or 0)
@@ -13079,7 +13432,7 @@ end
 local function stripRefresh()
 	local names = onToggles()
 	stripToggleText.Text = ("Toggles (%d)"):format(#names)
-	stripChev.Rotation = stripOpen and 180 or 0
+
 	local sig = table.concat(names, "|")
 	if sig ~= stripSig then
 		stripSig = sig
@@ -13095,7 +13448,8 @@ local function stripRefresh()
 				TextSize = 14, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 81 }, stripList)
 		end
 	end
-	stripList.Size = UDim2.fromOffset(238, math.min(math.max(#names, 1) * 28 + 12, 210))
+	stripListH = math.min(math.max(#names, 1) * 28 + 12, 210)
+	if stripOpen and os.clock() > stripAnimUntil then stripList.Size = UDim2.fromOffset(238, stripListH) end   -- (not while it is opening / closing)
 	local t, nm = "no estimate", "Main Quest"
 	local ok, q = pcall(function() return SPTS.questEstimate and SPTS.questEstimate() end)
 	if ok and type(q) == "table" then
@@ -13107,16 +13461,58 @@ local function stripRefresh()
 	if stripQuest.Text ~= t then stripQuest.Text = t end
 	if stripQuestName.Text ~= nm then stripQuestName.Text = nm end
 end
-stripToggles.MouseButton1Click:Connect(function()
-	stripOpen = not stripOpen
-	stripList.Visible = stripOpen
-	stripRefresh()
-end)
+-- the same animation as the hub's dropdowns: the list grows out of the field (Quint), the items fade in one after another,
+-- the chevron turns (Back), the field lights up; closing fades the items and folds the list back
+local stripGen = 0
+local function stripSetOpen(open)
+	if open == stripOpen then return end
+	stripOpen = open
+	stripGen = stripGen + 1
+	local my = stripGen
+	if open then
+		stripRefresh()
+		stripAnimUntil = os.clock() + 0.4
+		stripList.Visible = true
+		stripList.BackgroundTransparency = 1
+		stripList.Size = UDim2.fromOffset(238, 0)
+		stripList.Position = UDim2.fromOffset(12, 48)
+		stripListStroke.Transparency = 1
+		local i = 0
+		for _, c in ipairs(stripList:GetChildren()) do
+			if c:IsA("TextLabel") then
+				i = i + 1
+				c.TextTransparency = 1
+				task.delay((i - 1) * 0.03, function() if my == stripGen and c.Parent then tweenX(c, { TextTransparency = 0 }, 0.2) end end)
+			end
+		end
+		tweenX(stripList, { Size = UDim2.fromOffset(238, stripListH), Position = UDim2.fromOffset(12, 56), BackgroundTransparency = 0 }, 0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		tweenX(stripListStroke, { Transparency = 0 }, 0.25)
+		tweenX(stripChev, { Rotation = 180 }, 0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		tweenX(stripToggles, { BackgroundColor3 = FIELD_HOVER }, 0.15)
+		tweenX(stripBtnStroke, { Color = C.accent }, 0.2)
+	else
+		stripAnimUntil = os.clock() + 0.3
+		tweenX(stripChev, { Rotation = 0 }, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		tweenX(stripToggles, { BackgroundColor3 = FIELD }, 0.2)
+		tweenX(stripBtnStroke, { Color = C.stroke }, 0.25)
+		for _, c in ipairs(stripList:GetChildren()) do
+			if c:IsA("TextLabel") then tweenX(c, { TextTransparency = 1 }, 0.12) end
+		end
+		tweenX(stripListStroke, { Transparency = 1 }, 0.16)
+		tweenX(stripList, { Size = UDim2.fromOffset(238, 0), Position = UDim2.fromOffset(12, 48), BackgroundTransparency = 1 }, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.22, function() if my == stripGen then stripList.Visible = false end end)
+	end
+end
+stripToggles.MouseButton1Click:Connect(function() stripSetOpen(not stripOpen) end)
+stripToggles.MouseEnter:Connect(function() if not stripOpen then tweenX(stripToggles, { BackgroundColor3 = FIELD_HOVER }, 0.15) end end)
+stripToggles.MouseLeave:Connect(function() if not stripOpen then tweenX(stripToggles, { BackgroundColor3 = FIELD }, 0.2) end end)
 -- hides the hub (no bubble) and shows the box; or brings the hub back
 local function stripShowHub()
 	if not stripOn then return end
 	stripOn, stripOpen = false, false
+	stripGen = stripGen + 1
 	strip.Visible, stripList.Visible = false, false
+	stripChev.Rotation, stripToggles.BackgroundColor3, stripBtnStroke.Color = 0, FIELD, C.stroke
 	window.Visible = true
 	record.miniStripOn = false
 end
@@ -13127,6 +13523,7 @@ record.miniUi = function()
 	if stripOn then return true end
 	if closeOpenDropdown then closeOpenDropdown() end
 	stripOn, stripOpen, stripSig = true, false, nil
+	stripGen = stripGen + 1
 	record.miniStripOn = true
 	window.Visible = false
 	stripList.Visible = false
