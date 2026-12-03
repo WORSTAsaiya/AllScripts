@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "webhook 4"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "spots 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -302,6 +302,71 @@ SPTS.SPOTS = {
 		{ name = "150Oc Psychic area", at = 150e27, cf = CFrame.new(-2741.880615234375, 5630.5556640625, -548.2213134765625, -0.36389607191085815, -3.371819934372411e-09, -0.9314395785331726, -2.4018483202326024e-08, 1, 5.763563848404374e-09, 0.9314395785331726, 2.446910407627456e-08, -0.36389607191085815) },
 	},
 }
+-- RANDOM SPOTS: some areas have several places to stand. Each time the hub goes to the area it picks one (see SPTS.rollSpot):
+--   alts   = a list of exact CFrames, one of them is picked
+--   around = a centre CFrame: a random point within AROUND_RADIUS studs of it (flat, same height)
+--   neither = always the exact CFrame (cf)
+-- (the facing direction is the old one of that area; the spot's cf stays the base for the leash, the Wiki and the teleport list)
+SPTS.AROUND_RADIUS = 15
+do
+	local function find(mode, name)
+		for _, sp in ipairs(SPTS.SPOTS[mode] or {}) do if sp.name == name then return sp end end
+	end
+	local function around(mode, name, x, y, z)
+		local sp = find(mode, name)
+		if sp then sp.cf = CFrame.new(x, y, z) * sp.cf.Rotation sp.around = sp.cf end
+	end
+	local function exact(mode, name, x, y, z)
+		local sp = find(mode, name)
+		if sp then sp.cf = CFrame.new(x, y, z) * sp.cf.Rotation end
+	end
+	local function alts(mode, name, list)
+		local sp = find(mode, name)
+		if not sp then return end
+		local rot = sp.cf.Rotation
+		sp.alts = {}
+		for i, v in ipairs(list) do sp.alts[i] = CFrame.new(v[1], v[2], v[3]) * rot end
+		sp.cf = sp.alts[1]
+	end
+	local PSY = "Psychic"
+	around(PSY, "1M Psychic area", -2531.41, 5486.55, -533.80)
+	around(PSY, "1B Psychic area", -2562.38, 5501.04, -439.66)
+	alts(PSY, "1T Psychic area", { { -2584.24, 5516.65, -492.34 }, { -2581.01, 5516.46, -501.45 }, { -2578.61, 5516.32, -508.25 },
+		{ -2576.60, 5516.20, -513.90 }, { -2572.74, 5519.72, -507.80 } })
+	around(PSY, "1Qa Psychic area", -2551.37, 5412.75, -494.24)
+	around(PSY, "100Qa Psychic area", -2565.96, 5517.82, -541.50)
+	around(PSY, "10Qi Psychic area", -2599.63, 5517.62, -450.03)
+	around(PSY, "1Sx Psychic area", -2609.23, 5554.21, -557.76)
+	around(PSY, "250Sx Psychic area", -2642.34, 5570.75, -430.98)
+	around(PSY, "60Sp Psychic area", -2633.80, 5550.75, -505.14)
+	exact(PSY, "150Oc Psychic area", -2737.07, 5632.80, -541.52)
+	local BT = "Body Toughness"
+	alts(BT, "10T BT area", { { -289.71, 281.52, 1007.11 }, { -283.22, 281.52, 1006.77 }, { -276.30, 281.52, 1007.35 }, { -269.64, 281.52, 1007.35 } })
+	alts(BT, "100B BT area", { { -269.36, 281.51, 991.44 }, { -277.06, 281.52, 991.31 }, { -283.06, 281.51, 991.20 }, { -290.23, 281.52, 991.08 } })
+	alts(BT, "1B BT area", { { -255.83, 286.89, 979.22 }, { -249.30, 286.89, 979.56 }, { -243.97, 286.89, 979.84 } })
+end
+-- Picks the place to stand for a spot. reroll = true when the hub just came to the area (new area, respawn, turned on): a new random
+-- place. Otherwise the same one as before. A place where a player stands within the Avoid Radius is skipped when Hop If Player Near Spot
+-- is on (it tries 8 times; if every try is near a player the last one is used and the hop check does its job).
+function SPTS.rollSpot(sp, reroll)
+	if not (sp.alts or sp.around) then return sp.cf end
+	if sp._pick and not reroll then return sp._pick end
+	local function cand()
+		if sp.alts then return sp.alts[math.random(1, #sp.alts)] end
+		local a, r = math.random() * 2 * math.pi, SPTS.AROUND_RADIUS * math.sqrt(math.random())
+		return sp.around + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+	end
+	local pick = cand()
+	if SPTS.antiNear then
+		for _ = 1, 8 do
+			if not SPTS.antiNear(pick) then break end
+			pick = cand()
+		end
+	end
+	sp._pick = pick
+	return pick
+end
+
 -- AFTER A RESPAWN the game puts you on the ground by itself: for RESPAWN_HOLD seconds the hub teleports you nowhere
 -- (Auto Train, Death Grind, Hunt ... all wait), then takes you where you should be.
 SPTS.RESPAWN_HOLD = 2
@@ -312,6 +377,11 @@ player.CharacterAdded:Connect(function() SPTS.respawnHoldUntil, SPTS.afterRespaw
 SPTS.idleUntil = 0
 function SPTS.idleLeft() return math.max(0, (SPTS.idleUntil or 0) - os.clock()) end
 function SPTS.tpHeld() return os.clock() < SPTS.respawnHoldUntil or os.clock() < (SPTS.idleUntil or 0) end
+-- NO TELEPORT (Anti Staff): after a staff teleport the hub keeps equipping / training as before, but it does NOT teleport you anywhere
+-- (not back to the spot, not to a target) until this runs out. tpBlocked() = every place that would move you checks this.
+SPTS.noTpUntil = 0
+function SPTS.noTpLeft() return math.max(0, (SPTS.noTpUntil or 0) - os.clock()) end
+function SPTS.tpBlocked() return SPTS.tpHeld() or SPTS.noTpLeft() > 0 end
 local SPTS_STAT_NAME = { MS = "Movement Speed", JF = "Jump Force", FS = "Fist Strength", BT = "Body Toughness", PP = "Psychic Power" }
 
 -- current value of one stat ("JF", "MS" ...) or nil
@@ -2254,7 +2324,12 @@ local TAB_SCRIPTS = {
 	-- ANTI REPORT: everything about staying safe from other players
 	{ name = "Anti Report", entries = (function()
 		local deathOn, avoidOn, ignoreFriends = false, false, true
-		local radius, resetMin, maxHops, idleMin = 100, 10, 6, 5
+		local radius, resetMin, maxHops, idleMin = 20, 10, 6, 5
+		-- true while the hub is grinding (Auto Train / Auto Kill / Auto Quest training). The two idles (after a player kill, after a staff
+		-- teleport) only happen then: when you are doing something by hand there is nothing to pause.
+		local function grinding()
+			return (SPTS.trainOn or SPTS.killOn or SPTS.huntActive or SPTS.currentSpot ~= nil) and true or false
+		end
 		local HOPS_FILE = "antireport_hops.txt"
 		local hopTimes, deaths, friendCache = {}, {}, {}
 		local readyAt = os.clock() + 6   -- after a hop the new server gets a few seconds to load before any check
@@ -2325,6 +2400,11 @@ local TAB_SCRIPTS = {
 		end
 
 		-- called before the hub sends you to a spot: a player near it = hop instead of going
+		SPTS.antiNear = function(cf)   -- true when a player is within the Avoid Radius of this place (used to skip it when picking a random spot)
+			if not avoidOn or os.clock() < readyAt then return false end
+			local pl, d = nearestTo(cf.Position)
+			return pl ~= nil and d <= radius
+		end
 		SPTS.antiCheckSpot = function(cf)
 			if not avoidOn or os.clock() < readyAt then return false end
 			local pl, d = nearestTo(cf.Position)
@@ -2376,12 +2456,12 @@ local TAB_SCRIPTS = {
 				if #deaths >= 2 then
 					SPTS.idleUntil = 0
 					safeHop("died to " .. who .. " twice")
-				elseif idleMin > 0 then
+				elseif idleMin > 0 and grinding() then
 					-- stay where you respawn and do nothing for a while, then go on with what you were doing
 					SPTS.idleUntil = os.clock() + idleMin * 60
 					SPTS.log("info", ("Anti Report: died to %s (1 of 2) - idle where you respawn for %d min, then back to work"):format(who, idleMin))
 				else
-					SPTS.log("info", ("Anti Report: died to %s (1 of 2) - going back once"):format(who))
+					SPTS.log("info", ("Anti Report: died to %s (1 of 2) - %s"):format(who, (idleMin > 0 and not grinding()) and "not grinding, so no idle" or "going back once"))
 				end
 			end)
 		end
@@ -2411,7 +2491,7 @@ local TAB_SCRIPTS = {
 
 		-- ANTI STAFF: you got moved a long way, the hub didn't do it and you didn't die = a staff member teleported you.
 		-- The hub stays completely still (idle) for the chosen time, then goes on with what it was doing.
-		local staffOn, staffMin, staffDist = false, 30, 100
+		local staffOn, staffMin, staffDist = false, 30, 0
 		do
 			local lastP, spawnedAt = nil, os.clock()
 			connect(player.CharacterAdded, function() lastP, spawnedAt = nil, os.clock() end)
@@ -2426,28 +2506,173 @@ local TAB_SCRIPTS = {
 				if not staffOn or not prev or os.clock() - spawnedAt < 12 then return end
 				local d = (pos - prev).Magnitude
 				local expected = hrp.AssemblyLinearVelocity.Magnitude * math.min(dt, 0.2) * 1.5
-				if d > staffDist and d > expected + 20 and os.clock() - (SPTS.lastHubTp or -999) > 2 and not SPTS.tpHeld() then
-					SPTS.idleUntil = os.clock() + staffMin * 60
-					SPTS.log("info", ("Anti Staff: moved %d studs by something else (not the hub, not a death) - staying still for %d min, then back to work"):format(math.floor(d), staffMin))
+				if d > math.max(staffDist, SPTS.TP_LOG_MIN) and d > expected + 3 and os.clock() - (SPTS.lastHubTp or -999) > 2 and not SPTS.tpHeld() and grinding() and os.clock() - (SPTS.lastVPress or -999) > (SPTS.VTP_WINDOW or 15) then
+					SPTS.noTpUntil = os.clock() + staffMin * 60
+					SPTS.log("info", ("Anti Staff: moved %d studs by something else (not the hub, not a death) - not teleporting back for %d min, keeps training where you are"):format(math.floor(d), staffMin))
 				end
 			end)
 		end
 
+		-- SHOW AURA (under "Hop If Player Near Spot"): a grey, see-through circle with the Avoid Radius around you, only while Auto Train
+		-- or Auto Kill is working. Only you see it (the parts are made on your side). It follows the Avoid Radius slider.
+		local auraOn = false
+		local auraEntry
+		do
+			local RunService = game:GetService("RunService")
+			local GREY, LIGHT = Color3.fromRGB(120, 120, 120), Color3.fromRGB(190, 190, 190)
+			local N = 96
+			local folder = Instance.new("Folder")
+			folder.Name = "WORST_AvoidAura"
+			local disc = Instance.new("Part")
+			disc.Name = "Disc"
+			disc.Anchored, disc.CanCollide, disc.CanQuery, disc.CanTouch, disc.CastShadow = true, false, false, false, false
+			disc.Material = Enum.Material.SmoothPlastic
+			disc.Color = Color3.fromRGB(110, 110, 110)
+			disc.Shape = Enum.PartType.Cylinder
+			disc.Parent = folder
+			local embers = Instance.new("ParticleEmitter")
+			embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			embers.LightEmission = 0.7
+			embers.Lifetime = NumberRange.new(2, 4)
+			embers.Speed = NumberRange.new(2, 5)
+			embers.Acceleration = Vector3.new(0, 1.5, 0)
+			embers.Drag = 0.5
+			embers.SpreadAngle = Vector2.new(25, 25)
+			embers.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) })
+			embers.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.2), NumberSequenceKeypoint.new(1, 1) })
+			embers.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(200, 200, 200)), ColorSequenceKeypoint.new(1, Color3.fromRGB(110, 110, 110)) })
+			embers.Shape = Enum.ParticleEmitterShape.Cylinder
+			embers.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+			embers.EmissionDirection = Enum.NormalId.Right   -- (the disc lies on its side: its Right face points up)
+			embers.Rate = 0
+			embers.Parent = disc
+			local segs, segCF, builtFor = {}, {}, nil
+			local function rebuild()
+				builtFor = radius
+				for _, sg in ipairs(segs) do sg:Destroy() end
+				table.clear(segs) table.clear(segCF)
+				local len = 2 * math.pi * radius / N * 1.08
+				local width = math.clamp(0.4 + radius * 0.01, 0.5, 3)
+				for k = 1, N do
+					local a = (k - 1) / N * 2 * math.pi
+					local sg = Instance.new("Part")
+					sg.Anchored, sg.CanCollide, sg.CanQuery, sg.CanTouch, sg.CastShadow = true, false, false, false, false
+					sg.Material = Enum.Material.Neon
+					sg.Size = Vector3.new(len, 0.35, width)
+					sg.Color = GREY
+					sg.Transparency = 0.25
+					sg.Parent = folder
+					segs[k] = sg
+					segCF[k] = CFrame.new(math.cos(a) * radius, 0, math.sin(a) * radius) * CFrame.Angles(0, -(a + math.pi / 2), 0)
+				end
+				disc.Size = Vector3.new(0.2, radius * 2, radius * 2)
+				embers.Rate = math.clamp(radius * 0.5, 8, 160)
+			end
+			table.insert(cleanupHooks, function() folder:Destroy() end)
+			local lastWhy = false
+			connect(RunService.RenderStepped, function()
+				local char = player.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local working = SPTS.trainOn or SPTS.killOn or SPTS.huntActive or SPTS.currentSpot ~= nil   -- (Auto Train / Auto Kill / Auto Quest training)
+				local why
+				if not avoidOn then why = "Hop If Player Near Spot is off"
+				elseif not auraOn then why = "Show Aura is off"
+				elseif not working then why = "nothing is training or hunting right now"
+				elseif not (hrp and hum and hum.Health > 0) then why = "you have no character right now" end
+				if why ~= lastWhy then
+					lastWhy = why
+					if auraOn then SPTS.log("info", why and ("Show Aura: hidden - " .. why) or ("Show Aura: showing (" .. radius .. " studs)")) end
+				end
+				if why then
+					if folder.Parent then folder.Parent = nil end
+					return
+				end
+				if builtFor ~= radius then rebuild() end
+				local down = hum.HipHeight + hrp.Size.Y / 2
+				local center = CFrame.new(hrp.Position - Vector3.new(0, down - 0.15, 0))
+				disc.CFrame = center * CFrame.Angles(0, 0, math.pi / 2)
+				disc.Transparency = 0.25 + math.sin(os.clock() * 1.6) * 0.03
+				local head = (os.clock() * 0.35) % 1   -- two lights spin around the ring
+				for k = 1, N do
+					local t = (k - 1) / N
+					local d1, d2 = (head - t) % 1, (head + 0.5 - t) % 1
+					local lit = math.max((1 - math.min(d1, d2) * 2.2) ^ 3, 0)
+					local sg = segs[k]
+					sg.CFrame = center * segCF[k]
+					sg.Transparency = 0.25 - 0.2 * lit
+					sg.Color = GREY:Lerp(LIGHT, lit * lit)
+				end
+				if folder.Parent ~= workspace then folder.Parent = workspace end
+			end)
+		end
+		auraEntry = {
+			type = "toggle", name = "Show Aura", icon = "🔵", default = false,
+			desc = "Shows a grey circle around you with the Avoid Radius, while Auto Train or Auto Kill is working. Only you can see it.",
+			callback = function(v) auraOn = v == true end,
+		}
+		-- the row slides open under "Hop If Player Near Spot" while that toggle is on
+		task.spawn(function()
+			local shown, n = nil, 0
+			while alive do
+				pcall(function()
+					local row = auraEntry._row
+					if not row or shown == avoidOn then return end
+					local animate = shown ~= nil
+					shown = avoidOn
+					n += 1
+					local my = n
+					row.ClipsDescendants = true
+					local stk = row:FindFirstChildOfClass("UIStroke")
+					local TS = game:GetService("TweenService")
+					local function tw(o, props, t, style, dir)
+						TS:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props):Play()
+					end
+					if not animate then
+						row.Visible = avoidOn
+						row.Size = UDim2.fromOffset(1066, 84)
+						if stk then stk.Transparency = 0 end
+					elseif avoidOn then
+						row.Size = UDim2.fromOffset(1066, 0)
+						if stk then stk.Transparency = 1 end
+						row.Visible = true
+						tw(row, { Size = UDim2.fromOffset(1066, 84) }, 0.35, Enum.EasingStyle.Quint)
+						if stk then tw(stk, { Transparency = 0 }, 0.35) end
+					else
+						tw(row, { Size = UDim2.fromOffset(1066, 0) }, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+						if stk then tw(stk, { Transparency = 1 }, 0.18) end
+						task.delay(0.24, function() if my == n and row.Parent then row.Visible = false end end)
+					end
+				end)
+				task.wait(0.3)
+			end
+		end)
+
 		return {
 			{
 				type = "toggle", name = "Anti Staff", icon = "🕵", default = false,
-				desc = "If something moves you far away and it wasn't the hub and you didn't die, a staff member probably did it: the hub stays completely still for the Staff Idle Time, then goes on.",
+				desc = "If something moves you far away and it wasn't the hub and you didn't die, a staff member probably did it: the hub keeps equipping and training as before but does NOT teleport you back for the Staff Idle Time (so it looks natural).",
 				callback = function(v) staffOn = v == true end,
 			},
 			{
 				type = "slider", name = "Staff Idle Time", icon = "⏳", min = 5, max = 120, default = 30, step = 5, suffix = " min",
-				desc = "How long the hub stays still after a staff teleport.",
+				desc = "How long the hub does not teleport you back after a staff teleport (it keeps training where you are).",
 				callback = function(v) staffMin = tonumber(v) or staffMin end,
 			},
 			{
-				type = "slider", name = "Staff Teleport Distance", icon = "📏", min = 30, max = 500, default = 100, step = 10, suffix = " studs",
-				desc = "How far you must be moved in one moment to count as a teleport. Lower = catches more, but the game's own teleports may count too.",
+				type = "slider", name = "Staff Teleport Distance", icon = "📏", min = 0, max = 10000, default = 0, step = 5, suffix = " studs",
+				desc = "How far you must be moved in one moment to count as a staff teleport. 0 = any teleport that wasn't the hub or the V key (moves under 5 studs are always ignored).",
 				callback = function(v) staffDist = tonumber(v) or staffDist end,
+			},
+			{
+				type = "button", name = "Cancel Idle", icon = "⏹", btnText = "Cancel", noSave = true,
+				desc = "Ends the waiting from Anti Report / Anti Staff right now: the hub goes back to work and teleports again.",
+				run = function()
+					local was = SPTS.idleLeft() > 0 or SPTS.noTpLeft() > 0
+					SPTS.idleUntil, SPTS.noTpUntil = 0, 0
+					SPTS.log("info", was and "Anti Report: waiting cancelled - back to work" or "Anti Report: nothing was waiting")
+					return true
+				end,
 			},
 			{
 				type = "toggle", name = "Hop After 2 Player Deaths", icon = "💀", default = false,
@@ -2469,8 +2694,9 @@ local TAB_SCRIPTS = {
 				desc = "If a player is near the training spot you are going to (or at), the hub hops servers instead.",
 				callback = function(v) avoidOn = v == true end,
 			},
+			auraEntry,
 			{
-				type = "slider", name = "Avoid Radius", icon = "📏", min = 20, max = 300, default = 100, step = 5, suffix = " studs",
+				type = "slider", name = "Avoid Radius", icon = "📏", min = 20, max = 300, default = 20, step = 5, suffix = " studs",
 				desc = "How close a player has to be to the spot. Watch Nearest Player below to pick a good number.",
 				callback = function(v) radius = tonumber(v) or radius end,
 			},
@@ -2683,6 +2909,15 @@ local TAB_SCRIPTS = {
 }
 
 
+-- Settings page order: Ui, General, Anti Report, Servers (General and Servers swapped)
+do
+	local pgs, iG, iS = TAB_SCRIPTS.Settings.pages, nil, nil
+	for i, pg in ipairs(pgs) do
+		if pg.name == "General" then iG = i elseif pg.name == "Servers" then iS = i end
+	end
+	if iG and iS then pgs[iG], pgs[iS] = pgs[iS], pgs[iG] end
+end
+
 -- the SERVERS page (Settings) is for Special users only
 if not SPTS.SPECIAL then
 	for i, pg in ipairs(TAB_SCRIPTS.Settings.pages) do
@@ -2812,7 +3047,7 @@ do
 		local WH = { url = nil, on = {}, every = 5, sumEvery = 30, counts = {}, order = {}, lastSend = os.clock(), lastSum = os.clock(), busy = false }
 		local WFILE = "webhook_" .. tostring(player.UserId) .. ".json"
 		local statusEntry, urlEntry
-		local WH_AVATAR = ""   -- direct link to the W picture (png). Empty = Discord uses the picture set on the webhook itself.
+		local WH_AVATAR = "https://branition.com/assets/img/users/logos/20729-FT3DVof.webp"   -- the W picture of the webhook. Empty = Discord uses the picture set on the webhook itself.
 		local NO_URL = "No webhook link yet. Paste your Discord webhook link in the box below."
 
 		local function setStatus(text)
@@ -3957,7 +4192,7 @@ do
 
 			-- Teleports you to the spot when you are further away than SPOT_RADIUS.
 			local function keepAtSpot(spot)
-				if SPTS.tpHeld() then return end   -- (just respawned: wait, see RESPAWN_HOLD)
+				if SPTS.tpBlocked() then return end   -- (just respawned: wait, see RESPAWN_HOLD)
 				SPTS.lastSpotCF, SPTS.lastSpotAt = spot, os.clock()   -- (Anti Report looks at this spot)
 				if SPTS.antiCheckSpot and SPTS.antiCheckSpot(spot) then return end   -- a player is at that spot: hopping instead
 				local char = player.Character
@@ -3975,13 +4210,13 @@ do
 						if SPTS.ensureFly then
 							SPTS.ensureFly(10)
 							hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-							if not hrp or SPTS.tpHeld() then return end   -- (died / respawned meanwhile)
+							if not hrp or SPTS.tpBlocked() then return end   -- (died / respawned meanwhile)
 						end
 						-- ALWAYS FLY OFF: one jump first, the teleport happens in the air
 						if not SPTS.flyAlways and SPTS.jumpOnce then
 							SPTS.jumpOnce()
 							hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-							if not hrp or SPTS.tpHeld() then SPTS.flyHoldUntil = 0 return end
+							if not hrp or SPTS.tpBlocked() then SPTS.flyHoldUntil = 0 return end
 						end
 						hrp.AssemblyLinearVelocity = Vector3.zero
 						SPTS.moveTo("Auto Train spot", hrp, spot, false)
@@ -4017,10 +4252,13 @@ do
 			local function spotStep(mode, force)
 				SPTS.dgRest = false   -- (true only while Death Grind rests at the lower spot: the hub stays in the air until the death spot)
 				-- just respawned: do nothing for RESPAWN_HOLD seconds, then go to the right spot right away
-				if SPTS.tpHeld() then
+				if SPTS.tpBlocked() then
 					local left = SPTS.idleLeft()
 					if left > 0 then
 						FX.Status.set("equip", ("Idle after a player killed you - back to work in %d:%02d"):format(left // 60, math.floor(left % 60)))
+					elseif SPTS.noTpLeft() > 0 then
+						local nl = SPTS.noTpLeft()
+						FX.Status.set("equip", ("Staff teleport - not going back to the spot for %d:%02d"):format(nl // 60, math.floor(nl % 60)))
 					else
 						FX.Status.set("equip", "Respawned - waiting a moment before moving")
 					end
@@ -4064,7 +4302,7 @@ do
 					SPTS.belowMin = mode
 					atIdx, spotCF = nil, belowAnchor
 					local tick = tickDamage(hum)
-					if tick > 0 and hum.Health <= tick * TICKS_LEFT and hrp and belowAnchor and not SPTS.tpHeld() then
+					if tick > 0 and hum.Health <= tick * TICKS_LEFT and hrp and belowAnchor and not SPTS.tpBlocked() then
 						-- about to die: back to where training started
 						hrp.AssemblyLinearVelocity = Vector3.zero
 						SPTS.moveTo("Auto Train back to start", hrp, belowAnchor, false)
@@ -4113,14 +4351,16 @@ do
 					if changed then lastHealth, ticks = nil, {} end   -- new spot: count its ticks from scratch
 					local tick = tickDamage(hum)
 					atIdx, healing = want, false
-					spotCF = list[want].cf
+					local pickCF = SPTS.rollSpot(list[want], changed or force)
+					leashOf[pickCF] = leashOf[pickCF] or leashOf[list[want].cf]
+					spotCF = pickCF
 					SPTS.currentSpot = { mode = mode, name = list[want].name }
 					logMove(mode, list[want].name, resting and "resting after a death" or "rest over / Death Grind target", sa, list[tgt].name)
 					SPTS.dgRest = resting == true
 					local every = ((leashOf[list[want].cf] or SPOT_RADIUS) < 15) and TIGHT_CHECK or SPOT_CHECK
 					if changed or force or os.clock() - lastSpotCheck >= every then
 						lastSpotCheck = os.clock()
-						pcall(keepAtSpot, list[want].cf)
+						pcall(keepAtSpot, pickCF)
 					end
 					if not SPTS.MODE_STAT[mode] then
 						if resting then
@@ -4202,7 +4442,9 @@ do
 				local changed = want ~= atIdx
 				if changed then lastHealth, ticks = nil, {} end   -- new spot: measure its ticks from scratch
 				atIdx = want
-				spotCF = list[want].cf
+				local pickCF = SPTS.rollSpot(list[want], changed or force)
+				leashOf[pickCF] = leashOf[pickCF] or leashOf[list[want].cf]
+				spotCF = pickCF
 				SPTS.currentSpot = { mode = mode, name = list[want].name }
 				logMove(mode, list[want].name, healing and "healing" or (want == target and "best spot for your stat" or "held back"), sa, list[target].name)
 				local every = ((leashOf[list[want].cf] or SPOT_RADIUS) < 15) and TIGHT_CHECK or SPOT_CHECK
@@ -4212,12 +4454,12 @@ do
 						if char:FindFirstChild("HumanoidRootPart") then
 							respawnTp = false
 							lastSpotCheck = os.clock()
-							pcall(keepAtSpot, list[want].cf)
+							pcall(keepAtSpot, pickCF)
 						end
 					end
 				elseif changed or force or os.clock() - lastSpotCheck >= every then
 					lastSpotCheck = os.clock()
-					pcall(keepAtSpot, list[want].cf)
+					pcall(keepAtSpot, pickCF)
 				end
 
 				if not SPTS.MODE_STAT[mode] then
@@ -5113,7 +5355,7 @@ do
 								-- NOT AT THE SPOT (just respawned, or a move that hasn't happened yet): no W / S taps at all. With the spot far away the
 								-- steering below taps ONE key all the time ("the button is pressed") and walks you off.
 								if flat.Magnitude > 25 then farAway = true end
-								if flat.Magnitude > LEASH and not SPTS.tpHeld() then   -- drifted too far: back on the spot
+								if flat.Magnitude > LEASH and not SPTS.tpBlocked() then   -- drifted too far: back on the spot
 									hrp.AssemblyLinearVelocity = Vector3.zero
 									SPTS.moveTo("Auto Train W/S leash", hrp, spotCF, false)
 									flat = Vector3.zero
@@ -5123,7 +5365,9 @@ do
 								if look and look.Magnitude > 0.01 then along = flat:Dot(look.Unit) end
 							end
 							local function tap(kc) keyState(kc, true); task.wait(WIGGLE_HOLD); keyState(kc, false) end
-							if farAway then
+							if SPTS.noTpLeft() > 0 then
+								tap(Enum.KeyCode.W); tap(Enum.KeyCode.S)   -- (Anti Staff: keeps doing the movement where you are, no steering back)
+							elseif farAway then
 								task.wait(0.3)
 							elseif along > STEER then
 								tap(Enum.KeyCode.S)          -- too far forward: step back only
@@ -5177,6 +5421,7 @@ do
 				desc = "Keeps you at the right training spot for your Main Train, with the right tool (and leg weight).",
 				callback = function(v)
 					on = v == true
+					SPTS.trainOn = on   -- (Show Aura in Anti Report looks at this)
 					lastSent = nil   -- turning it on always equips once
 					lastMode = nil   -- ...and teleports once
 					lastKey = nil    -- ...and checks the tool
@@ -7086,6 +7331,7 @@ do
 		end,
 		callback = function(v)
 			on = v == true and SPTS.huntAccess()   -- (Special users, or a valid Hunt key)
+			SPTS.killOn = on   -- (Show Aura in Anti Report looks at this)
 			if v == true and not on then   -- (saved ON but the key ran out: switch the toggle back off)
 				local e = SPTS.huntEntry
 				if e and e._setUI then task.defer(e._setUI, false) end
@@ -7166,14 +7412,14 @@ do
 				local off = hrp.Position - target.cf.Position
 				if target.under then hrp.AssemblyLinearVelocity = Vector3.zero end   -- no falling speed builds up
 				if target.under then
-					if off.Magnitude > 2 and not SPTS.tpHeld() then
+					if off.Magnitude > 2 and not SPTS.tpBlocked() then
 						hrp.AssemblyLinearVelocity = Vector3.zero
 						SPTS.logTp("Hunt under map", hrp, CFrame.new(target.cf.Position) * (hrp.CFrame - hrp.CFrame.Position))
 						hrp.CFrame = CFrame.new(target.cf.Position) * (hrp.CFrame - hrp.CFrame.Position)
 					end
 				elseif off.Magnitude < 3 and os.clock() < (SPTS.huntWalkUntil or 0) then
 					SPTS.huntWalkUntil = 0   -- walked onto the spot: the fight can start
-				elseif off.Magnitude > 12 and not SPTS.tpHeld() and os.clock() - (SPTS.huntWalkAt or 0) > 1 then
+				elseif off.Magnitude > 12 and not SPTS.tpBlocked() and os.clock() - (SPTS.huntWalkAt or 0) > 1 then
 					-- NOT FROZEN any more: hits can push you around like a normal player. Pushed more than 12 studs away ->
 					-- you WALK back to the spot (no teleport). (Further than AREA_LEASH = 80 studs still teleports, see below.)
 					SPTS.huntWalkAt = os.clock()
@@ -7281,7 +7527,7 @@ do
 					local hum = char and char:FindFirstChildOfClass("Humanoid")
 					if hrp and hum and hum.Health > 0 then
 						-- stay at the target's area
-						if (hrp.Position - target.cf.Position).Magnitude > AREA_LEASH and not SPTS.tpHeld() then
+						if (hrp.Position - target.cf.Position).Magnitude > AREA_LEASH and not SPTS.tpBlocked() then
 							-- a random spot from HUNT_SPOTS, land 5-9 studs behind it, then WALK onto it (no punches until there)
 							if target.spots then target.cf = target.spots[math.random(1, #target.spots)] end
 							local spot = target.cf
@@ -7298,7 +7544,7 @@ do
 									char = player.Character
 									hrp = char and char:FindFirstChild("HumanoidRootPart")
 									hum = char and char:FindFirstChildOfClass("Humanoid")
-									if not (hrp and hum and hum.Health > 0) or SPTS.tpHeld() then task.wait(0.2) continue end   -- (died / respawned meanwhile)
+									if not (hrp and hum and hum.Health > 0) or SPTS.tpBlocked() then task.wait(0.2) continue end   -- (died / respawned meanwhile)
 								end
 							end
 							if not SPTS.flyAlways and SPTS.jumpOnce then   -- (Always Fly off: one jump, then the teleport in the air)
@@ -7306,7 +7552,7 @@ do
 								char = player.Character
 								hrp = char and char:FindFirstChild("HumanoidRootPart")
 								hum = char and char:FindFirstChildOfClass("Humanoid")
-								if not (hrp and hum and hum.Health > 0) or SPTS.tpHeld() then SPTS.flyHoldUntil = 0 task.wait(0.2) continue end
+								if not (hrp and hum and hum.Health > 0) or SPTS.tpBlocked() then SPTS.flyHoldUntil = 0 task.wait(0.2) continue end
 							end
 							hrp.AssemblyLinearVelocity = Vector3.zero
 							SPTS.moveTo("Hunt to target", hrp, CFrame.lookAt(start, Vector3.new(spot.Position.X, start.Y, spot.Position.Z)), false)
@@ -12833,6 +13079,18 @@ do
 						end
 					end
 				end
+				-- While the opening animation runs the idle texts stay completely hidden: their outline (the text stroke the hub adds to every
+				-- text) would still show as a ghost "Nothing queued" even with the text itself invisible.
+				local introRunning = FX.introA ~= nil
+				for _, idle in ipairs(record.homeIdle or {}) do
+					if idle.Parent then
+						if introRunning then
+							if idle.TextStrokeTransparency < 1 then idle.TextStrokeTransparency = 1 end
+						elseif idle.TextStrokeTransparency >= 1 and (PERF.TEXT_OUTLINE or idle.TextSize >= PERF.OUTLINE_MIN_SIZE) then
+							idle.TextStrokeTransparency = 0.55   -- (what the hub gives every text; back after the opening)
+						end
+					end
+				end
 				for i, idle in ipairs(FX.introA == nil and record.homeIdle or {}) do   -- (not while the opening animation runs)
 					if idle.Parent then
 						idle.Text = (#want == 0 and i == 1) and "Idle - nothing is running" or "Nothing queued"
@@ -13008,6 +13266,14 @@ do
 	-- hub didn't just teleport you (SPTS.lastHubTp), it is the game (or another script) moving you. Written to the Logs.
 	do
 		local lastPos, lastLog = nil, 0
+		-- THE GAME'S OWN TELEPORT (key V, when Limitless Teleport is off): when you press V, the next big jump in the next VTP_WINDOW
+		-- seconds is yours, not a staff member's: it is logged as "You teleported (V)" and Anti Staff ignores it.
+		SPTS.VTP_WINDOW = 15
+		connect(game:GetService("UserInputService").InputBegan, function(input)
+			if input.KeyCode == Enum.KeyCode.V and not game:GetService("UserInputService"):GetFocusedTextBox() then
+				SPTS.lastVPress = os.clock()
+			end
+		end)
 		connect(player.CharacterAdded, function() lastPos = nil end)
 		connect(game:GetService("RunService").Heartbeat, function(dt)
 			local c = player.Character
@@ -13021,9 +13287,13 @@ do
 				if d > SPTS.TP_LOG_MIN and d > expected + 3 and sinceHub > 0.5 and os.clock() - lastLog > 0.25 then
 					lastLog = os.clock()
 					local spot = SPTS.currentSpot and SPTS.currentSpot.name
-					SPTS.log("info", ("Moved by something else: %d studs%s (last hub teleport %s ago)"):format(
-						math.floor(d + 0.5), spot and (" - spot: " .. spot) or "",
-						sinceHub < 600 and (string.format("%.1f", sinceHub) .. " s") or "a long time"))
+					if os.clock() - (SPTS.lastVPress or -999) < SPTS.VTP_WINDOW then
+						SPTS.log("info", ("You teleported (V): %d studs"):format(math.floor(d + 0.5)))
+					else
+						SPTS.log("info", ("Moved by something else: %d studs%s (last hub teleport %s ago)"):format(
+							math.floor(d + 0.5), spot and (" - spot: " .. spot) or "",
+							sinceHub < 600 and (string.format("%.1f", sinceHub) .. " s") or "a long time"))
+					end
 				end
 			end
 			lastPos = pos
@@ -13912,6 +14182,7 @@ do
 
 	for _, d in ipairs(window:GetDescendants()) do Config.readable(d) end
 	window.DescendantAdded:Connect(function(d) if alive then Config.readable(d) end end)
+	for _, idle in ipairs(record.homeIdle or {}) do idle.TextStrokeTransparency = 1 end   -- (the Home idle texts stay hidden until the opening is over)
 
 	FX.introA = 0   -- the ash particles / bottom glow multiply their own transparency with this (they rewrite it every frame)
 	add(window)
@@ -13919,7 +14190,11 @@ do
 	local addConn = window.DescendantAdded:Connect(function(d) if alive then add(d) end end)
 	for _, e in ipairs(rec) do put(e, 0) end   -- completely invisible
 	record.introPending = false
-	window.Visible = true   -- now it is safe to show the (fully transparent) window: the animation fades it in from nothing
+	-- (the window stays HIDDEN while the small "Verified" card shows: nothing of the hub may be seen until it starts to grow - it is shown
+	--  right before the grow / fade-in loop below). Failsafe: if the opening never gets that far, the window is shown after a while.
+	task.delay(45, function()
+		if alive and not record.openingStarted then record.openingStarted = true FX.introA = nil window.Visible = true end
+	end)
 
 	------------------------------------------------ the pen: a wipe mask (left -> right) used for strokes and for writing text
 	-- p = 0 nothing shows, p = 1 everything shows; the edge in between is where the "pen" is
@@ -14251,6 +14526,8 @@ do
 				return k >= 1
 			end
 		end
+		record.openingStarted = true
+		window.Visible = true   -- the small card is done: now the (fully transparent) window may show, and the grow / fade-in starts
 		-- SAFETY NET: if the animation ever breaks, it stops right there and the hub is shown normally anyway
 		-- (everything visible, the click blocker removed, and your saved configuration still loaded).
 		while alive do
