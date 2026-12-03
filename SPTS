@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "neartrain 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "editmsg 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -3089,7 +3089,8 @@ do
 	-- like "died at training area - 10x". The link stays on this computer (webhook_<UserId>.json), never goes to the phone dashboard.
 	local DISCORD_PAGE
 	do
-		local WH = { url = nil, on = {}, every = 5, sumEvery = 30, counts = {}, order = {}, lastSend = os.clock(), lastSum = os.clock(), busy = false }
+		local WH = { url = nil, on = {}, every = 5, sumEvery = 30, counts = {}, order = {}, lastSend = os.clock(), lastSum = os.clock(), busy = false,
+			one = true, editEvery = 30, logsOn = false, msgs = {}, total = {}, since = os.time(), sig = {}, alert = nil, lastEdit = 0 }   -- one = edit ONE message instead of sending new ones
 		local WFILE = "webhook_" .. tostring(player.UserId) .. ".json"
 		local statusEntry, urlEntry
 		local WH_AVATAR = "https://branition.com/assets/img/users/logos/20729-FT3DVof.webp"   -- the W picture of the webhook. Empty = Discord uses the picture set on the webhook itself.
@@ -3108,12 +3109,15 @@ do
 			return nil
 		end
 		local function saveUrl()
-			pcall(Store.write, WFILE, HttpService:JSONEncode({ url = WH.url }))
+			pcall(Store.write, WFILE, HttpService:JSONEncode({ url = WH.url, msgs = WH.msgs }))
 		end
 		do
 			local raw = Store.read(WFILE)
 			local ok, d = pcall(function() return raw and HttpService:JSONDecode(raw) end)
-			if ok and type(d) == "table" and cleanUrl(d.url) then WH.url = cleanUrl(d.url) end
+			if ok and type(d) == "table" and cleanUrl(d.url) then
+				WH.url = cleanUrl(d.url)
+				if type(d.msgs) == "table" then WH.msgs = { main = tostring(d.msgs.main or "") ~= "" and tostring(d.msgs.main) or nil, logs = tostring(d.msgs.logs or "") ~= "" and tostring(d.msgs.logs) or nil } end   -- (the messages this hub edits)
+			end
 		end
 
 		-- one POST to the user's webhook. returns ok, message, retryLater
@@ -3142,7 +3146,45 @@ do
 			return false, "Discord said " .. tostring(code) .. ".", true
 		end
 
+		-- EDIT MODE: one web call. returns status code, body text, error text
+		local function httpReq(method, url, tbl)
+			local req = (syn and syn.request) or http_request or request or (http and http.request) or (fluxus and fluxus.request)
+			if not req then return 0, nil, "This executor can't send web requests." end
+			local ok, res = pcall(req, { Url = url, Method = method, Headers = { ["Content-Type"] = "application/json" }, Body = HttpService:JSONEncode(tbl) })
+			if not ok then return 0, nil, "No connection to Discord." end
+			return (type(res) == "table" and tonumber(res.StatusCode) or 0), (type(res) == "table" and res.Body or nil), nil
+		end
+		-- edits the message saved under `key` ("main" / "logs"); posts a new one first when there is none (or it was deleted)
+		local function putEmbed(key, embed)
+			if not WH.url then return false, NO_URL end
+			local id = WH.msgs[key]
+			if id then
+				local code, _, err = httpReq("PATCH", WH.url .. "/messages/" .. id, { embeds = { embed }, allowed_mentions = { parse = {} } })
+				if err then return false, err, true end
+				if code == 200 then return true end
+				if code == 429 then return false, "Discord says slow down - will try again.", true end
+				if code == 404 then WH.msgs[key] = nil saveUrl()   -- the message was deleted: a new one is posted below
+				else return false, "Discord said " .. tostring(code) .. ".", true end
+			end
+			local code, body, err = httpReq("POST", WH.url .. "?wait=true", {
+				username = "WORST - SPTS", avatar_url = (WH_AVATAR ~= "" and WH_AVATAR or nil), allowed_mentions = { parse = {} }, embeds = { embed } })
+			if err then return false, err, true end
+			if code == 200 then
+				local ok, d = pcall(function() return HttpService:JSONDecode(body) end)
+				if ok and type(d) == "table" and d.id then WH.msgs[key] = tostring(d.id) saveUrl() end
+				return true
+			end
+			if code == 429 then return false, "Discord says slow down - will try again.", true end
+			if code == 404 or code == 401 then return false, "Discord doesn't know this webhook (deleted?). Paste a new link." end
+			return false, "Discord said " .. tostring(code) .. ".", true
+		end
+
 		local function add(label)
+			WH.total[label] = (WH.total[label] or 0) + 1   -- (running totals for the edited message)
+			if label == "killed by a player" or label == "safety hop" then WH.alert = { 0xED4245, "Anti Report", os.clock() }
+			elseif label == "staff teleport" then WH.alert = { 0xFAA61A, "Anti Staff", os.clock() }
+			elseif label == "main quest finished" then WH.alert = { 0x57F287, "Main Quest", os.clock() } end
+			if WH.one then return end
 			if WH.counts[label] == nil then WH.counts[label] = 0 table.insert(WH.order, label) end
 			WH.counts[label] += 1
 		end
@@ -3160,7 +3202,85 @@ do
 			if #doing > 0 then out[#out + 1] = "Doing **" .. table.concat(doing, " | ") .. "**" end
 			return #out > 0 and table.concat(out, "\n") or nil
 		end
+		-- the ONE status message (edited again and again): what you train, tokens, what the hub does, and the running totals
+		local function groupLine(labels)
+			local out = {}
+			for _, l in ipairs(labels) do
+				local n = WH.total[l]
+				if n and n > 0 then out[#out + 1] = ("%s **x%d**"):format(l:sub(1, 1):upper() .. l:sub(2), n) end
+			end
+			return #out > 0 and table.concat(out, "\n") or nil
+		end
+		local function buildMain()
+			local top = {}
+			local train = SPTS.mainShown or SPTS.mainTrain
+			if train then top[#top + 1] = "Training **" .. tostring(train) .. "**" end
+			local sl = summaryLine()
+			if sl then top[#top + 1] = sl end
+			local fields = {}
+			local function fld(name, labels)
+				local v = groupLine(labels)
+				if v then fields[#fields + 1] = { name = name, value = v, inline = true } end
+			end
+			fld("Deaths", { "died at training area", "died while hunting", "killed by a player" })
+			fld("Hunt", { "hunt kills" })
+			fld("Quests", { "quest finished", "main quest finished" })
+			fld("Anti / hops", { "safety hop", "staff teleport", "server hop" })
+			fld("Problems", { "problems" })
+			if #fields == 0 then fields[1] = { name = "Events", value = "Nothing yet this session.", inline = false } end
+			local color, label = 0x8A8D93, "live status"
+			if WH.alert and os.clock() - WH.alert[3] < 600 then color, label = WH.alert[1], WH.alert[2] end
+			local desc = table.concat(top, "\n")
+			return {
+				author = { name = player.Name }, title = "WORST Hub - live status", description = desc:sub(1, 1900), color = color, fields = fields,
+				footer = { text = "WORST - SPTS  |  " .. label .. "  |  since " .. os.date("%H:%M", WH.since) },
+				timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			}, desc .. HttpService:JSONEncode(fields)
+		end
+		local function editNow()
+			if WH.busy or not WH.url then return end
+			WH.busy = true
+			local gap = os.clock() - WH.lastEdit
+			if gap < 2 then task.wait(2 - gap) end   -- (Discord allows about 5 edits per 2 seconds)
+			local embed, sig = buildMain()
+			if WH.sig.main ~= sig or not WH.msgs.main then
+				local ok, msg = putEmbed("main", embed)
+				if ok then WH.sig.main = sig setStatus("Status message updated at " .. os.date("%H:%M") .. ".")
+				else setStatus(msg or "Couldn't send.") end
+			end
+			WH.lastEdit = os.clock()
+			WH.busy = false
+		end
+		-- the LOGS message: the newest log lines that fit (older ones drop off)
+		local logsBusy = false
+		local function editLogs()
+			if logsBusy or not WH.url then return end
+			local L = SPTS.logs or {}
+			local last = L[#L]
+			local sig = tostring(#L) .. "|" .. tostring(last and last.t) .. "|" .. tostring(last and last.text)
+			if WH.sig.logs == sig and WH.msgs.logs then return end
+			logsBusy = true
+			local lines, size = {}, 0
+			for i = #L, 1, -1 do
+				local e = L[i]
+				local line = (os.date("%H:%M:%S", e.t) .. " " .. (tostring(e.text):gsub("```", "'"))):sub(1, 140)
+				if size + #line + 1 > 3800 then break end
+				lines[#lines + 1] = line
+				size += #line + 1
+			end
+			local ok = putEmbed("logs", {
+				author = { name = player.Name }, title = "Latest logs", description = "```\n" .. table.concat(lines, "\n") .. "\n```", color = 0x8A8D93,
+				footer = { text = "WORST - SPTS  |  newest first, older lines drop off" }, timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			})
+			if ok then WH.sig.logs = sig end
+			logsBusy = false
+		end
+
 		local function flush(force)
+			if WH.one then   -- edit mode: events (hop, staff teleport) update the one message right away
+				if force then task.spawn(editNow) end
+				return
+			end
 			if WH.busy or not WH.url then return end
 			local sumDue = WH.on.summary and (os.clock() - WH.lastSum >= WH.sumEvery * 60)
 			if #WH.order == 0 and not sumDue then return end
@@ -3229,9 +3349,15 @@ do
 			task.wait(4)
 			pcall(function() if urlEntry._setText and WH.url then urlEntry._setText(WH.url) end end)
 			setStatus(WH.url and "Ready. Pick what to send with the switches below." or NO_URL)
+			local lastLogs = 0
 			while alive do
 				task.wait(5)
-				if WH.url and os.clock() - WH.lastSend >= WH.every * 60 then pcall(flush, false) end
+				if WH.url then
+					if WH.one then
+						if os.clock() - WH.lastEdit >= WH.editEvery then pcall(editNow) end
+					elseif os.clock() - WH.lastSend >= WH.every * 60 then pcall(flush, false) end
+					if WH.logsOn and os.clock() - lastLogs >= 60 then lastLogs = os.clock() pcall(editLogs) end
+				end
 			end
 		end)
 
@@ -3247,7 +3373,7 @@ do
 				if text == "" then WH.url = nil saveUrl() setStatus(NO_URL) return end
 				local u = cleanUrl(text)
 				if not u then setStatus("That isn't a Discord webhook link. It starts with https://discord.com/api/webhooks/") return end
-				WH.url = u saveUrl()
+				WH.url = u WH.msgs, WH.sig = {}, {} saveUrl()   -- (a new link: the old messages are not its own)
 				WH.lastSend = os.clock()
 				setStatus("Link saved. Press Send Test to check it.")
 			end,
@@ -3263,6 +3389,22 @@ do
 					setStatus(ok and ("Test sent at " .. os.date("%H:%M") .. ".") or (msg or "Couldn't send."))
 					return ok
 				end,
+			},
+			{
+				type = "toggle", name = "Edit One Message", icon = "📝", default = true,
+				desc = "Instead of sending a new message each time, ONE status message edits itself (training, tokens, running totals). The switches below pick what is counted. Off = the old way: new digest messages.",
+				callback = function(on) WH.one = on == true end,
+			},
+			{
+				type = "slider", name = "Edit Every", icon = "🔄", min = 10, max = 120, default = 30, step = 5,
+				desc = "How often the one message is edited (only if something changed). Hops and staff teleports edit it right away.",
+				format = function(v) return tostring(math.floor(v)) .. " sec" end,
+				callback = function(v) WH.editEvery = tonumber(v) or 30 end,
+			},
+			{
+				type = "toggle", name = "Logs Message", icon = "📜", default = false,
+				desc = "A second message that edits itself every minute with the newest log lines. It is too long for the status message, so it has its own.",
+				callback = function(on) WH.logsOn = on == true end,
 			},
 			tog("died", "Died", "💀", "Counts your deaths: \"died at training area - 3x\" or \"died while hunting - 2x\"."),
 			tog("pk", "Killed By A Player", "⚔", "Counts the deaths where another player killed you."),
@@ -13653,6 +13795,11 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 13  ·  4 Dec 2026", lines = {
+			"Webhook: new switch \"Edit One Message\" (on by default). ONE status message edits itself instead of sending a new one each time: what you train, tokens, what the hub is doing and running totals (deaths, hunt kills, quests, hops, problems). The bar turns red / amber / green for 10 min after a player kill or safety hop / staff teleport / Main Quest. \"Edit Every\" sets how often (10-120 s); hops and staff teleports edit it right away.",
+			"Webhook: new switch \"Logs Message\" (off by default): a second message that edits itself every minute with the newest log lines that fit.",
+			"The message IDs are saved with the link, so after a rejoin the hub keeps editing the same messages (a deleted message is posted again). Off = the old digest messages.",
+		} },
 		{ title = "Update 12  ·  4 Dec 2026", lines = {
 			"Hop If Player Near Spot (Anti Report) now only works while the training is Body Toughness - that includes Body Chains and Death Grind. With Fist / Psychic / Movement / Jump a player near the spot no longer makes the hub hop. The Show Aura circle follows the same rule.",
 		} },
