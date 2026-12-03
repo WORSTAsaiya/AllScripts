@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "editmsg 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "router 2"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -166,9 +166,9 @@ SPTS.NORMAL_SUB = {
 	["Fist Weight"] = { "Body Toughness", "Movement/Jump", "None" },
 	["Body Toughness"] = { "Fist Strength", "Fist Weight", "Movement/Jump", "Psychic" },
 }
-if SPTS.SPECIAL then SPTS.SUB_FOR.Psychic = true end
+SPTS.SUB_FOR.Psychic = true   -- (training works the same for Normal and Special: only the extras differ)
 -- the Sub Train list of the Main Train shown now (nil = no Sub Train)
-function SPTS.subList() return (SPTS.SPECIAL and SPTS.SPECIAL_SUB or SPTS.NORMAL_SUB)[SPTS.mainShown] end
+function SPTS.subList() return SPTS.SPECIAL_SUB[SPTS.mainShown] end   -- (same lists for Normal and Special)
 -- HIDDEN UNTIL YOU HAVE THEM: Fist Weight / Body Chains only show when the tool is in your inventory AND your stat is
 -- enough to use it (Fist Weight: 250T FS, the chain: 25T BT). true / false, or nil while your stats can't be read yet.
 do   -- (own do-block: keeps the main script under Luau's 200-local limit)
@@ -1928,7 +1928,8 @@ local HOP = (function()
 
 	-- AUTO EXECUTE: the hub is queued to run again after a teleport (server hop, auto rejoin...), loaded from SCRIPT_URL
 	-- (so it is always the newest version). Turning the toggle off writes autoexec.txt = 0 and the queued code then does nothing.
-	local SCRIPT_URL = "https://raw.githubusercontent.com/WORSTAsaiya/AllScripts/refs/heads/main/SPTS"
+	-- (the ROUTER file: it checks the account name, sets Special / Normal and loads the hub - so a hop or rejoin is checked again)
+	local SCRIPT_URL = "https://raw.githubusercontent.com/WORSTAsaiya/Serverhop/refs/heads/main/SPTS%20Loader"
 	local autoExec = true
 	local function queueSelf()
 		local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
@@ -5890,7 +5891,7 @@ do
 	local function questPlan(pick, list)
 		-- [Special]: Body quest -> Body Chains (if a chain is possible) or the dumbbell (250T FS) in the BT area, Psychic quest -> Psychic.
 		-- One tool at a time. Without them: the normal plan below.
-		if SPTS.SPECIAL and (pick.mode == "Psychic" or pick.mode == "Body Toughness") then
+		if pick.mode == "Psychic" or pick.mode == "Body Toughness" then   -- (Normal and Special plan the same)
 			local hasDumbbell = (sptsStat("FS") or 0) >= SPTS.FIST_WEIGHTS[1]
 			if pick.mode == "Psychic" then
 				-- under 1M PP: meditate in the BT area when a Body Toughness quest is open too, or when you picked that yourself
@@ -5928,7 +5929,7 @@ do
 			main = "Fist"             -- Fist quest (the Fist crystal is better for it), or speed / jump without a BT quest
 		end
 		-- [Special] a Fist quest with the dumbbell: Main Train Fist Weight (the dumbbell works anywhere - no teleport to the Fist spot)
-		if main == "Fist" and SPTS.SPECIAL and SPTS.canUse("Fist Weight") == true then main = "Fist Weight" end
+		if main == "Fist" and SPTS.canUse("Fist Weight") == true then main = "Fist Weight" end
 		return main, (main == "Body Toughness") and SPTS.FIST_MOVE or SPTS.MOVE_SUB
 	end
 	-- switches Hunt > Auto Kill Bully on / off (off only if Auto Quest switched it on)
@@ -13795,6 +13796,15 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 16  ·  4 Dec 2026", lines = {
+			"Hop / rejoin (Auto Execute) now loads the SPTS Loader file (Serverhop repo) instead of the hub itself. The router checks the account name again, sets Special / Normal and loads the hub, so the check is never lost.",
+		} },
+		{ title = "Update 15  ·  4 Dec 2026", lines = {
+			"Normal now trains exactly like Special: same Main / Sub Train lists, and Auto Quest uses the chain, the dumbbell (Fist Weight) and Psychic + Body Toughness the same way, so Main Quests work the same. Normal only misses the extras: Shop tab, Servers page, Players page, and the Hunt tab needs a key.",
+		} },
+		{ title = "Update 14  ·  4 Dec 2026", lines = {
+			"Server hop / Auto Execute: the script that runs again in the new server now carries your Special / Normal flag. Before, a hop would have started every account as Normal.",
+		} },
 		{ title = "Update 13  ·  4 Dec 2026", lines = {
 			"Webhook: new switch \"Edit One Message\" (on by default). ONE status message edits itself instead of sending a new one each time: what you train, tokens, what the hub is doing and running totals (deaths, hunt kills, quests, hops, problems). The bar turns red / amber / green for 10 min after a player kill or safety hop / staff teleport / Main Quest. \"Edit Every\" sets how often (10-120 s); hops and staff teleports edit it right away.",
 			"Webhook: new switch \"Logs Message\" (off by default): a second message that edits itself every minute with the newest log lines that fit.",
