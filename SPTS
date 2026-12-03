@@ -131,14 +131,18 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "fwnowait 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "special 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
 	Fist = { "Fist Strength", "Movement/Jump", "None" },   -- Fist Strength shows grey (it's already the Main Train)
 }
 -- SPECIAL: these user ids see the [Main] tab as [Special]: everything is the same, only the Main / Sub Train lists change.
-SPTS.SPECIAL = true   -- (everyone who runs the script; the loader decides who gets it)
+-- the loader decides: getgenv().SPTS_SPECIAL = true -> [Special] version, anything else (or no loader) -> Normal version
+SPTS.SPECIAL = (function()
+	local ok, g = pcall(function() return (typeof(getgenv) == "function" and getgenv()) or _G end)
+	return ok and type(g) == "table" and g.SPTS_SPECIAL == true
+end)()
 SPTS.SPECIAL_MODES = { "Fist Strength", "Fist Weight", "Body Toughness", "Body Chains", "Psychic", "Movement Speed", "Jump Power" }
 -- [Special] Main Train -> the training it really is (its spots / stat)
 SPTS.SPECIAL_MAIN = {
@@ -644,6 +648,42 @@ local PERF = {
 	OUTLINE_MIN_SIZE = 20, -- with TEXT_OUTLINE off, only texts this big (titles / headers) get the outline
 	DIM = 0.5,             -- darkness of the layer behind the UI text (0.7 was the old value; lower = darker)
 }
+-- SPEED TEST: SPTS.speedTest("what", seconds) records every frame for a moment after an action (open / close / tab click) and writes ONE
+-- Logs line: the FPS during it next to the normal FPS from just before, the worst frame and how many frames were slow (over 33 ms).
+-- The window / tab lines are only written when the action was slow (worst frame over 40 ms); open / close always write one.
+do
+	local RS = game:GetService("RunService")
+	local ring, ri, rsum = {}, 0, 0   -- the last 60 frames: the "normal" FPS
+	RS.Heartbeat:Connect(function(dt)
+		ri = ri % 60 + 1
+		rsum = rsum - (ring[ri] or 0) + dt
+		ring[ri] = dt
+	end)
+	local busy = false
+	function SPTS.speedTest(label, secs, always)
+		if busy then return end
+		busy = true
+		local n0 = #ring
+		local normal = (n0 > 5 and rsum > 0) and (n0 / rsum) or nil
+		local frames, sum, worst, slow = 0, 0, 0, 0
+		local t0 = os.clock()
+		local conn
+		conn = RS.Heartbeat:Connect(function(dt)
+			frames, sum = frames + 1, sum + dt
+			if dt > worst then worst = dt end
+			if dt > 0.033 then slow = slow + 1 end
+			if os.clock() - t0 >= (secs or 0.8) then
+				conn:Disconnect()
+				busy = false
+				if frames > 0 and sum > 0 and (always or worst > 0.04) and SPTS.log then
+					SPTS.log("info", ("Speed test - %s: %d FPS during it (normal %s)  |  worst frame %d ms  |  %d slow frame%s"):format(
+						label, math.floor(frames / sum + 0.5), normal and tostring(math.floor(normal + 0.5)) or "?", math.floor(worst * 1000 + 0.5),
+						slow, slow == 1 and "" or "s"))
+				end
+			end
+		end)
+	end
+end
 local function throttled(fn)
 	local acc, minStep = 0, 1 / PERF.UI_FX_HZ
 	return function(dt)
@@ -950,7 +990,7 @@ do
 		return st, e
 	end
 	connect(game:GetService("RunService").Heartbeat, throttled(function(dt)
-		if not window.Visible and not ghostShowing then return end
+		if (not window.Visible and not ghostShowing) or SPTS.uiBusy then return end
 		dt = math.min(dt, 0.1)
 		for i = #list, 1, -1 do   -- (a border whose card was removed, like an old Home card, is dropped from the list)
 			if not list[i].g.Parent then table.remove(list, i) end
@@ -1078,7 +1118,7 @@ do
 
 	local clock = 0
 	connect(game:GetService("RunService").Heartbeat, throttled(function(dt)
-		if not (FX.bg and window.Visible) then return end
+		if not (FX.bg and window.Visible) or SPTS.uiBusy then return end
 		dt = math.min(dt, 0.1)
 		clock = clock + dt
 		step(dt)
@@ -1177,7 +1217,7 @@ do -- slowly sweeping ash-colored shimmer around the window border
 		if ch:IsA("UIStroke") and ch:FindFirstChild("ShimmerGradient") then grad = ch.ShimmerGradient end
 	end
 	connect(game:GetService("RunService").Heartbeat, throttled(function(dt)
-		if not (grad and window.Visible) then return end
+		if not (grad and window.Visible) or SPTS.uiBusy then return end
 		rot = (rot + dt * 28) % 360
 		grad.Rotation = rot
 	end))
@@ -1230,7 +1270,7 @@ do -- dark ash border (as thick as the gap around the sidebar) with a light ash 
 	local r1, r2 = 0, 0
 	grad2Holder.Visible = PERF.EXTRA_RIM
 	connect(game:GetService("RunService").Heartbeat, throttled(function(dt)
-		if not window.Visible then return end
+		if not window.Visible or SPTS.uiBusy then return end
 		r1 = (r1 + dt * 70) % 360
 		grad.Rotation = r1
 		if PERF.EXTRA_RIM then
@@ -1371,6 +1411,7 @@ local function setTab(name, instant)
 		return
 	end
 	currentTab = name
+	if not instant and SPTS.speedTest then pcall(SPTS.speedTest, "Tab " .. tostring(name), 0.8, false) end
 	for _, item in ipairs(navItems) do
 		local n, y = item[1], item[4]
 		local on = (n == name)
@@ -7535,8 +7576,58 @@ do
 			-- (the Strongest damage test waits for that when pulling, so a pull that doesn't land isn't counted as "Too Tough")
 			local lastStack, lastPunch = {}, nil
 			local pullChecked = false
-			local function newVisit() lastPunch, pullChecked = nil, false end
+			-- QUICK KILL (needs Pull enemies): when ONE Sphere Punch is enough to kill the strongest NPC of the target, the hub
+			-- teleports to the CFrame, pulls and punches ONCE right away (no walking, no random wait), and goes on as soon as they are dead.
+			-- Your damage is LEARNED from real punches (health the NPCs lose, per Fist; a kill counts as "at least that much") and saved in
+			-- WORST - SPTS/hunt_dmg.json. Not dead after the punch = the old fight for that visit (and the damage is learned again).
+			local QUICK_ON = true
+			local dmgPerFS = nil
+			pcall(function()
+				local raw = Store.read("hunt_dmg.json")
+				if raw then local d = HttpService:JSONDecode(raw) if type(d) == "table" and tonumber(d.perFS) then dmgPerFS = tonumber(d.perFS) end end
+			end)
+			local maxHpSeen = {}              -- target name -> the biggest MaxHealth seen for it
+			local quickFailed, quickAt, quickUsed, quickLogged = false, nil, false, false
+			local dmgPunch, lastDmgSave, lastDmgLog = nil, 0, 0
+			-- HUNT CHECK (Logs): every pulled NPC is watched. 3 s pulled with no damage = one Logs line (health, ForceField, the model's
+			-- attributes), and when it finally takes damage = one line with how long it took. Shows if NPCs are pulled before they are active.
+			local pullSeen = setmetatable({}, { __mode = "k" })
+			local lastCheckLog = 0
+			local function huntCheck(h)
+				local st = pullSeen[h]
+				local now = os.clock()
+				if not st then
+					local m = h.Parent
+					st = { t = now, hp = h.Health, name = m and m.Name or "?", dmg = false, logged = false,
+						ff = (m and m:FindFirstChildOfClass("ForceField")) ~= nil }
+					pullSeen[h] = st
+					return
+				end
+				if st.dmg then return end
+				if h.Health < st.hp then
+					st.dmg = true
+					if st.logged then
+						SPTS.log("info", ("Hunt check: %s took its first damage after %.1f s of being pulled"):format(st.name, now - st.t))
+					end
+				elseif not st.logged and now - st.t >= 3 and now - lastCheckLog > 2 then
+					st.logged, lastCheckLog = true, now
+					local m, extra = h.Parent, {}
+					for k, v in pairs(m and m:GetAttributes() or {}) do
+						if #extra < 6 then extra[#extra + 1] = k .. "=" .. tostring(v) end
+					end
+					local ffNow = (m and m:FindFirstChildOfClass("ForceField")) ~= nil
+					SPTS.log("info", ("Hunt check: %s pulled for 3 s with no damage  |  health %s/%s  |  ForceField: %s%s"):format(
+						st.name, SPTS.fmt(h.Health), SPTS.fmt(h.MaxHealth), ffNow and "yes" or "no",
+						#extra > 0 and ("  |  " .. table.concat(extra, ", ")) or ""))
+				end
+			end
+			local function newVisit() lastPunch, pullChecked, quickFailed, quickAt, quickUsed, quickLogged, dmgPunch = nil, false, false, nil, false, false, nil end
 			local function pulling() return SPTS.pullEnemies == true end
+			local function quickOn()
+				if not (QUICK_ON and pulling() and not quickFailed and dmgPerFS and target) then return false end
+				local mh, fs = maxHpSeen[target.name], sptsStat("FS")
+				return (mh and fs and dmgPerFS * fs >= mh * 0.999) and true or false
+			end
 			local away, awayUntil, lastKillAt = false, 0, 0   -- away = training while the targets respawn
 			local healing, hits, lastHp = false, {}, nil       -- (leftover, not used for leaving anymore)
 			local deathsInRow, deadNow = 0, false
@@ -7623,6 +7714,7 @@ do
 							end)
 							sum = sum + b.root.Position
 							stack[#stack + 1] = b.hum
+							pcall(huntCheck, b.hum)
 						else
 							local d = (b.root.Position - hrp.Position).Magnitude   -- not moved: its REAL spot
 							if not nd or d < nd then nearest, nd = b.root.Position, d end
@@ -7737,16 +7829,27 @@ do
 								if not (hrp and hum and hum.Health > 0) or SPTS.tpBlocked() then SPTS.flyHoldUntil = 0 task.wait(0.2) continue end
 							end
 							hrp.AssemblyLinearVelocity = Vector3.zero
-							SPTS.moveTo("Hunt to target", hrp, CFrame.lookAt(start, Vector3.new(spot.Position.X, start.Y, spot.Position.Z)), false)
-							hum:MoveTo(spot.Position)
+							local quickGo = quickOn()
+							if quickGo then   -- QUICK KILL: straight onto the CFrame, no walking
+								SPTS.moveTo("Hunt to target", hrp, spot, false)
+							else
+								SPTS.moveTo("Hunt to target", hrp, CFrame.lookAt(start, Vector3.new(spot.Position.X, start.Y, spot.Position.Z)), false)
+								hum:MoveTo(spot.Position)
+							end
 							SPTS.flyHoldUntil = 0
 							SPTS.coverOff()   -- (arrived: the fight is shown)
-							SPTS.huntWalkUntil = os.clock() + 3   -- (max 3 s of walking, then it fights anyway)
+							SPTS.huntWalkUntil = quickGo and 0 or (os.clock() + 3)   -- (max 3 s of walking, then it fights anyway)
 							cache, hits, lastHp, arrivedAt = nil, {}, nil, os.clock()
 							newVisit()
 						end
 						-- look for targets (new ones spawn after kills)
-						if not cache or os.clock() - cacheAt > SCAN_EVERY then cache, cacheAt = findTargets(target), os.clock() end
+						if not cache or os.clock() - cacheAt > SCAN_EVERY then
+							cache, cacheAt = findTargets(target), os.clock()
+							for _, b in ipairs(cache) do   -- (the biggest MaxHealth of this target: Quick Kill compares your damage with it)
+								local mh = b.hum.MaxHealth
+								if mh and mh > 0 and mh > (maxHpSeen[target.name] or 0) then maxHpSeen[target.name] = mh end
+							end
+						end
 						for _, b in ipairs(cache) do
 							if b.hum.Parent and b.hum.Health > 0 then tracked[b.hum] = true end
 						end
@@ -7822,14 +7925,52 @@ do
 								end
 							end
 						end
+						-- LEARN YOUR DAMAGE (0.5 s after a punch): the health the pulled NPCs lost. A kill only says "at least that much".
+						if dmgPunch and os.clock() - dmgPunch.t >= 0.5 then
+							local dp = dmgPunch
+							dmgPunch = nil
+							local fsNow = dp.fs
+							if fsNow and fsNow > 0 then
+								local trueDmg, lower = 0, 0
+								for h, hp0 in pairs(dp.hp) do
+									if h.Parent and h.Health > 0 then trueDmg = math.max(trueDmg, hp0 - h.Health)
+									else lower = math.max(lower, hp0) end
+								end
+								local newRatio
+								if trueDmg > 0 then newRatio = trueDmg / fsNow
+								elseif lower > 0 and (not dmgPerFS or lower / fsNow > dmgPerFS) then newRatio = lower / fsNow end
+								if newRatio and newRatio ~= dmgPerFS then
+									dmgPerFS = newRatio
+									if os.clock() - lastDmgSave > 10 then
+										lastDmgSave = os.clock()
+										pcall(Store.write, "hunt_dmg.json", HttpService:JSONEncode({ perFS = dmgPerFS }))
+									end
+									if os.clock() - lastDmgLog > 30 then
+										lastDmgLog = os.clock()
+										SPTS.log("info", ("Hunt damage: one Sphere Punch does %s%s at %s Fist"):format(
+											SPTS.fmt(dmgPerFS * fsNow), trueDmg > 0 and "" or " or more", SPTS.fmt(fsNow)))
+									end
+								end
+							end
+						end
+						-- QUICK KILL did not kill them all within 1.6 s: the normal fight for the rest of this visit
+						if quickAt and os.clock() - quickAt > 1.6 then
+							quickAt = nil
+							if pulled > 0 then
+								quickFailed = true
+								SPTS.log("hunt", "Quick Kill: not dead after one punch - fighting normally here")
+							end
+						end
 						-- press R
 						if pulled > 0 then
-							if os.clock() - lastR >= (SPTS.rGap or rEvery()) and os.clock() >= (SPTS.huntWalkUntil or 0) then
+							local quick = quickOn()
+							local gap = quick and (rEvery() + 0.02) or (SPTS.rGap or rEvery())
+							if os.clock() - lastR >= gap and (quick or os.clock() >= (SPTS.huntWalkUntil or 0)) then
 								lastR = os.clock()
 								-- NOT A ROBOT RHYTHM: the next punch comes 0.05 - 0.45 s after the cooldown (random), and now and then
 								-- (about 1 punch in 25) there's a short pause of 1.5 - 4 s, like a person would have
 								SPTS.rGap = rEvery() + 0.05 + math.random() * 0.4
-								if math.random(1, 25) == 1 then SPTS.rGap = SPTS.rGap + 1.5 + math.random() * 2.5 end
+								if not quick and math.random(1, 25) == 1 then SPTS.rGap = SPTS.rGap + 1.5 + math.random() * 2.5 end
 								-- did the LAST punch at the pulled stack take health off any of them? (only for the damage test)
 								if pulling() and lastPunch and not pullChecked then
 									for h, h0 in pairs(lastPunch) do
@@ -7841,10 +7982,22 @@ do
 									lastPunch = {}
 									for _, h in ipairs(lastStack) do lastPunch[h] = h.Health end
 								end
+								-- (remember the stack's health: 0.5 s later it tells how hard the punch hit)
+								dmgPunch = { t = os.clock(), fs = sptsStat("FS"), hp = {} }
+								for _, h in ipairs(lastStack) do dmgPunch.hp[h] = h.Health end
+								if quick then
+									quickUsed = true
+									quickAt = quickAt or os.clock()
+									if not quickLogged then
+										quickLogged = true
+										SPTS.log("hunt", ("Quick Kill at %s: one Sphere Punch (about %s damage, they have %s HP)"):format(
+											target.name, SPTS.fmt((dmgPerFS or 0) * (dmgPunch.fs or 0)), SPTS.fmt(maxHpSeen[target.name] or 0)))
+									end
+								end
 								task.spawn(punchAt, aimPos)
 							end
 							FX.Status.set("hunt", ("Fighting %s - %d %s, %d killed"):format(target.name, pulled, pulling() and "pulled" or "near (punched where they are)", kills))
-						elseif os.clock() - lastKillAt < 3 and os.clock() - lastKillAt > 0.8 then
+						elseif os.clock() - lastKillAt < 3 and os.clock() - lastKillAt > (quickUsed and 0.12 or 0.8) then
 							-- just cleared every one here
 							readyAt[target.name] = lastKillAt + SPTS.respawnWait
 							if mode == "single" or mode == "Strongest" then
@@ -7890,7 +8043,7 @@ do
 						FX.Status.set("hunt", "Waiting: respawning")
 					end
 					if hum and hum.Health > 0 then deadNow = false end
-					task.wait(0.1)
+					task.wait(quickOn() and 0.03 or 0.1)
 				end
 				if frameConn then frameConn:Disconnect() end
 				if my == runId then
@@ -9030,10 +9183,22 @@ do
 	local shines = {}   -- UIGradient -> true (turned slowly by one loop)
 	task.spawn(function()
 		local rot = 0
+		-- (only cards that can really be seen: not on a hidden page, not while the window is hidden or opening / closing)
+		local function shown(o)
+			local p = o.Parent
+			while p and p ~= gui do
+				if p:IsA("GuiObject") and not p.Visible then return false end
+				p = p.Parent
+			end
+			return true
+		end
 		while alive do
 			rot = (rot + 3) % 360
-			for gr in pairs(shines) do
-				if gr.Parent then gr.Rotation = rot else shines[gr] = nil end
+			if window.Visible and not SPTS.uiBusy then
+				for gr in pairs(shines) do
+					if not gr.Parent then shines[gr] = nil
+					elseif shown(gr) then gr.Rotation = rot end
+				end
 			end
 			task.wait(1 / 30)
 		end
@@ -13359,7 +13524,7 @@ do
 
 		-- the page scrolls: box 1 = the log lines (exactly 10 visible, slide inside it for the rest), box 2 = the Updates list below it
 		local outer = new("ScrollingFrame", {
-			Position = UDim2.fromOffset(322, 196), Size = UDim2.fromOffset(1090, 648), BackgroundTransparency = 1, BorderSizePixel = 0,
+			Position = UDim2.fromOffset(322, 226), Size = UDim2.fromOffset(1090, 620), BackgroundTransparency = 1, BorderSizePixel = 0,
 			ScrollBarThickness = 4, ScrollBarImageColor3 = C.stroke, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 		}, page)
@@ -13386,6 +13551,52 @@ do
 			return string.format("%02d:%02d:%02d", d.hour, d.min, d.sec)
 		end
 		local rows, order = {}, 0
+		-- PAGES (pills under the title): All / Hunt / Training / Deaths / Quests / Buy / Anti / TP / System. Each log line belongs to one page.
+		local rowCat = setmetatable({}, { __mode = "k" })
+		local function catOf(e)
+			local k, t = e.kind, tostring(e.text or "")
+			if k == "hunt" then return "Hunt" end
+			if k == "death" then return "Deaths" end
+			if k == "quest" or k == "talk" then return "Quests" end
+			if k == "buy" then return "Buy" end
+			if k == "stage" or k == "weight" or k == "retreat" then return "Training" end
+			if t:find("^Hunt") or t:find("^Quick Kill") then return "Hunt" end
+			if t:find("^Anti") or t:find("^Show Aura") or t:find("^Server") or t:find("^Moved by") or t:find("^You teleported")
+				or t:find("^Teleport") or t:find("^Tween") then return "Anti / TP" end
+			if t:find("^Moved ") or t:find("^Estimate check") or t:find("^Flying") or t:find("^The jump") or t:find("^No ")
+				or t:find("^Couldn") then return "Training" end
+			return "System"
+		end
+		local curPage = "All"
+		local pillBtns = {}
+		local function applyFilter()
+			local any = false
+			for _, r in ipairs(rows) do
+				local vis = (curPage == "All") or (rowCat[r] == curPage)
+				if r.Visible ~= vis then r.Visible = vis end
+				if vis then any = true end
+			end
+			empty.Visible = not any
+			empty.Text = (#rows == 0) and "Nothing yet. Things show up here as they happen." or "Nothing on this page yet."
+			list.CanvasPosition = Vector2.zero
+			for nm, b in pairs(pillBtns) do b.BackgroundColor3 = (nm == curPage) and Color3.fromRGB(58, 58, 58) or Color3.fromRGB(28, 28, 28) end
+		end
+		do
+			local px = 326
+			for _, nm in ipairs({ "All", "Hunt", "Training", "Deaths", "Quests", "Buy", "Anti / TP", "System" }) do
+				local w = 34 + #nm * 9
+				local b = new("TextButton", {
+					Position = UDim2.fromOffset(px, 186), Size = UDim2.fromOffset(w, 34), BackgroundColor3 = Color3.fromRGB(28, 28, 28), AutoButtonColor = false,
+					Text = nm, TextColor3 = Color3.fromRGB(235, 235, 235), TextSize = 15, Font = Enum.Font.GothamMedium,
+				}, page)
+				corner(b, UDim.new(0, 12))
+				stroke(b, C.stroke, 1)
+				pillBtns[nm] = b
+				b.MouseButton1Click:Connect(function() curPage = nm applyFilter() end)
+				px = px + w + 8
+			end
+			pillBtns["All"].BackgroundColor3 = Color3.fromRGB(58, 58, 58)
+		end
 		local function addRow(e)
 			order = order - 1   -- smaller LayoutOrder = higher up: the newest line is on top
 			local r = new("Frame", {
@@ -13399,10 +13610,12 @@ do
 			local tx = label(r, e.text, 140, 26, 16, C.text, Enum.Font.Gotham)
 			tx.Size, tx.RichText, tx.TextTruncate = UDim2.fromOffset(874, 24), false, Enum.TextTruncate.AtEnd
 			rows[#rows + 1] = r
-			if #rows > SPTS.LOG_MAX then rows[1]:Destroy(); table.remove(rows, 1) end
-			empty.Visible = false
+			rowCat[r] = catOf(e)
+			r.Visible = (curPage == "All") or (rowCat[r] == curPage)
+			if #rows > 100 then rows[1]:Destroy(); table.remove(rows, 1) end   -- (only the newest 100 lines are drawn: fewer pieces = faster)
+			if r.Visible then empty.Visible = false end
 		end
-		for _, e in ipairs(SPTS.logs) do addRow(e) end
+		for i = math.max(1, #SPTS.logs - 99), #SPTS.logs do addRow(SPTS.logs[i]) end
 
 		local dirty = false
 		table.insert(SPTS.logListeners, function(e)
@@ -13415,7 +13628,7 @@ do
 			for _, r in ipairs(rows) do r:Destroy() end
 			rows = {}
 			table.clear(SPTS.logs)
-			empty.Visible = true
+			empty.Visible, empty.Text = true, "Nothing yet. Things show up here as they happen."
 			dirty = true
 		end)
 		task.spawn(function()   -- logs.txt, written at most every 5 seconds
@@ -13436,6 +13649,38 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 11  ·  4 Dec 2026", lines = {
+			"Normal / Special is back: the loader sets getgenv().SPTS_SPECIAL = true for Special accounts. Special: all Main Train / Sub Train options, Shop tab, Hunt without a key, Players page, Servers page. Normal: shorter Sub Train lists, no Shop / Servers, Hunt tab needs a key. Without the flag the hub runs as Normal.",
+		} },
+		{ title = "Update 10  ·  3 Dec 2026", lines = {
+			"Minimize on PC: no shrinking (it cost about 5 FPS). The window disappears at once and the W bubble pops in; press the bubble or the minimize key and the window is back right away, same place, tab and scroll. Phone is unchanged (it still shrinks).",
+		} },
+		{ title = "Update 9  ·  3 Dec 2026", lines = {
+			"Minimize on PC: the shrinking and the W bubble are back (press the bubble or the minimize key to open). The window is only hidden, not unloaded, and its contents stay invisible while it shrinks, so it stays light. Update 8's instant-disappear is gone.",
+		} },
+		{ title = "Update 8  ·  3 Dec 2026", lines = {
+			"Minimize on PC: the window just disappears (no shrinking, no bubble) and nothing can be pressed; the minimize key (Settings) shows it again, right where it was. On a phone nothing changed: the bubble stays.",
+		} },
+		{ title = "Update 7  ·  3 Dec 2026", lines = {
+			"FPS: while the window opens or closes, only the empty frame is drawn - the contents come back at the end - and the border light / ash / glow pause meanwhile. The turning shine on rare cards now only runs for cards you can see.",
+			"Logs draw only the newest 100 lines (the saved log file still keeps 200).",
+			"Open / close the window again: the Speed test lines in Logs show if it got better.",
+		} },
+		{ title = "Update 6  ·  3 Dec 2026", lines = {
+			"Logs pages: buttons under the title - All, Hunt, Training, Deaths, Quests, Buy, Anti / TP, System. Each log line goes to one page, so you can see which is for which.",
+		} },
+		{ title = "Update 5  ·  3 Dec 2026", lines = {
+			"Speed test (for the FPS drops): every time you open or close the window, the hub writes one Logs line: 'Speed test - Open window: 31 FPS during it (normal 60) | worst frame 120 ms | 8 slow frames'. A tab click writes a line only when it was slow.",
+			"Open and close the window a few times and send me those lines - they show which action costs the FPS.",
+		} },
+		{ title = "Update 4  ·  3 Dec 2026", lines = {
+			"Quick Kill (Hunt, needs Pull enemies): when one Sphere Punch is enough to kill the strongest NPC of the target, the hub teleports straight onto the CFrame, pulls and punches once right away, then goes on (next target, or back to training) as soon as they are dead.",
+			"The hub learns your damage by itself from real punches (saved in hunt_dmg.json), so the first fights are normal. A kill counts as 'at least that much'.",
+			"If they are not dead 1.6 s after the quick punch, it fights normally for the rest of that visit and learns the damage again. Logs: 'Quick Kill at ...' and 'Hunt damage: ...'.",
+		} },
+		{ title = "Update 3  ·  3 Dec 2026", lines = {
+			"Hunt check (Logs): when Pull enemies is on, a pulled NPC that takes no damage for 3 s gets one Logs line (health, ForceField, the model's attributes). When it finally takes damage, another line says how long it took. Use it to see if NPCs are pulled before they are active.",
+		} },
 		{ title = "Update 2  ·  3 Dec 2026", lines = {
 			"Fist Weight: when Main Train is Fist Weight and a dumbbell is ready, Auto Train waits for nothing - not for Auto Kill (Hunt), not for the respawn wait. Only the anti parts (Anti Report idle, Anti Staff) can hold it.",
 		} },
@@ -13786,12 +14031,35 @@ local function clampBubble(x, y)
 	return math.clamp(x, 0, vp.X - BUBBLE), math.clamp(y, 0, vp.Y - BUBBLE)
 end
 
+-- WHILE THE WINDOW GROWS / SHRINKS only the empty frame (and its border) is drawn: every direct piece of content is hidden for the
+-- animation and shown again at the end. (Scaling every card with its border + corners on each frame was the FPS drop.) Effects pause too.
+local hiddenKids = nil
+local function hideContents()
+	SPTS.uiBusy = true
+	hiddenKids = {}
+	for _, c in ipairs(window:GetChildren()) do
+		if c:IsA("GuiObject") and c.Visible then
+			hiddenKids[#hiddenKids + 1] = c
+			c.Visible = false
+		end
+	end
+end
+local function showContents()
+	for _, c in ipairs(hiddenKids or {}) do
+		if c.Parent then c.Visible = true end
+	end
+	hiddenKids = nil
+	SPTS.uiBusy = false
+end
+
 -- Minimizes the hub into the small bubble.
 minimize = function()
 	if minimized or animating or not alive then return end
 	animating = true
 	mode = nil
+	if SPTS.speedTest then pcall(SPTS.speedTest, "Close window", 0.9, true) end
 	if closeOpenDropdown then closeOpenDropdown() end
+	local onPc = not (SPTS.onPhone and SPTS.onPhone())
 	scrollKeep = {}   -- saved BEFORE the shrink animation: shrinking the window clamps the scroll back to the top
 	for _, d in ipairs(window:GetDescendants()) do
 		if d:IsA("ScrollingFrame") then scrollKeep[d] = d.CanvasPosition end
@@ -13803,13 +14071,17 @@ minimize = function()
 		local bx, by = clampBubble(savedPos.X + 14, savedPos.Y + 14)
 		bubblePos = Vector2.new(bx, by)
 	end
-
-	tw(window, { Position = UDim2.fromOffset(bubblePos.X, bubblePos.Y) }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-	local t = tw(uiScale, { Scale = MIN_SHRINK }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-	t.Completed:Wait()
-	if not alive then return end
-
-	window.Visible = false
+	if onPc then   -- PC: no shrinking (it cost FPS) - the window just disappears, the bubble pops in
+		window.Visible = false
+	else
+		hideContents()
+		tw(window, { Position = UDim2.fromOffset(bubblePos.X, bubblePos.Y) }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+		local t = tw(uiScale, { Scale = MIN_SHRINK }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+		t.Completed:Wait()
+		if not alive then return end
+		window.Visible = false
+		showContents()
+	end   -- (the window is hidden now: the contents are ready for the next open)
 	bubble.Position = UDim2.fromOffset(bubblePos.X, bubblePos.Y)
 	bubbleScale.Scale = 0
 	bubble.Visible = true
@@ -13822,6 +14094,15 @@ end
 restore = function()
 	if not minimized or animating or not alive then return end
 	animating = true
+	if SPTS.speedTest then pcall(SPTS.speedTest, "Open window", 0.9, true) end
+
+	if not (SPTS.onPhone and SPTS.onPhone()) then   -- PC: the window comes back at once, right where it was
+		window.Visible = true
+		bubble.Visible = false
+		minimized = false
+		animating = false
+		return
+	end
 
 	local vp = viewport()
 	local tx = math.clamp(savedPos.X, -WINDOW_W * savedScale + 120, vp.X - 120)
@@ -13830,6 +14111,7 @@ restore = function()
 	tw(bubbleScale, { Scale = 0 }, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	window.Position = UDim2.fromOffset(bubblePos.X, bubblePos.Y)
 	uiScale.Scale = MIN_SHRINK
+	hideContents()
 	window.Visible = true
 	task.spawn(function()   -- the lists re-measure themselves while the window grows back, so keep putting the scroll back for a moment
 		local t0 = os.clock()
@@ -13844,6 +14126,7 @@ restore = function()
 	local t = tw(uiScale, { Scale = savedScale }, 0.42)
 	t.Completed:Wait()
 	if not alive then return end
+	showContents()
 	bubble.Visible = false
 	minimized = false
 	animating = false
