@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "spots 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "tokens 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -3871,7 +3871,7 @@ end
 -- on BEFORE the take-off, off after the move (and the landing). Death Grind: every trip (to the rest spot and back) is covered.
 -- SPTS.coverMoves = false switches it off. It sits under the hub window, like the Black Screen. Safety: it never stays more than 90 s.
 do
-	SPTS.coverMoves = true
+	SPTS.coverMoves = false
 	local cover, token = nil, 0
 	function SPTS.coverOn(maxSecs)   -- maxSecs = the safety time (default 90 s; Hunt asks for longer)
 		if not (SPTS.coverMoves and alive) then return end
@@ -5619,6 +5619,10 @@ do
 				q.done = (cur and goal and goal > 0 and cur >= goal) and true or false
 				q.claimed = ((qtext(row, "ClaimBtn") or ""):lower():find("done", 1, true)) ~= nil   -- (Daily / Weekly: the button says Done once claimed)
 				q.reward = qtext(row, "RewardTxt.GemImgBtn.AmountTxt")
+				if not q.reward then   -- (other layouts: the first "AmountTxt" anywhere inside the row)
+					local am = row:FindFirstChild("AmountTxt", true)
+					q.reward = (am and (am:IsA("TextLabel") or am:IsA("TextButton"))) and am.Text or nil
+				end
 				q.pct = (cur and goal and goal > 0) and math.min(cur / goal, 1) or 0
 				list[#list + 1] = q
 			end
@@ -6723,12 +6727,48 @@ do
 				local key = q.mode and QUEST_KEY[q.mode]
 				if key and q.cur and q.goal then
 					local t, rough = SPTS.estimateTick(key, q.cur, q.goal)
-					out.parts[#out.parts + 1] = { key = key, prog = q.prog, pct = q.pct or 0, t = t }
+					out.parts[#out.parts + 1] = { key = key, prog = q.prog, pct = q.pct or 0, t = t, reward = SPTS.parse(q.reward) }
 					if t then out.total = out.total + t else out.unknown = true end
 					if rough then out.rough = true end
 				else
 					out.skipped = out.skipped + 1
 				end
+			end
+		end
+		return out
+	end
+	-- the unfinished Fist / Body / Psychic parts of one quest panel ("Main" or "Daily") with time + token reward each, or nil + a reason
+	-- Main: ONE entry - all the parts' rewards are given together when the LAST part is done (time = all unfinished parts one after another).
+	-- Daily / Weekly: one entry per part (each reward comes when that part is done).
+	-- returns list (or nil + reason), and a warning text (or nil)
+	function SPTS.questParts(kind)
+		local he = SPTS.huntEntry
+		if he and he._get and he._get() then return nil, "Auto Kill (Hunt) is on" end
+		local list = SPTS._readQuests and SPTS._readQuests(kind)
+		if not list then return nil, "can't find the " .. kind .. " Quest panel" end
+		if kind == "Main" then
+			local total, reward, unknown, blocked, noRead = 0, 0, false, false, false
+			for _, q in ipairs(list) do
+				local rw = SPTS.parse(q.reward)
+				if rw then reward = reward + rw else noRead = true end
+				if not q.done then
+					local key = q.mode and QUEST_KEY[q.mode]
+					if key and q.cur and q.goal then
+						local t = SPTS.estimateTick(key, q.cur, q.goal)
+						if t then total = total + t else unknown = true end
+					else
+						blocked = true
+					end
+				end
+			end
+			if blocked then return {}, "the Main Quest has Move/Jump/Defeat parts, so its reward is not counted" end
+			return { { kind = "Main", t = (not unknown) and total or nil, reward = reward } }, noRead and "some Main rewards can't be read" or nil
+		end
+		local out = {}
+		for _, q in ipairs(list) do
+			local key = q.mode and QUEST_KEY[q.mode]
+			if not q.done and not q.claimed and key and q.cur and q.goal then
+				out[#out + 1] = { kind = kind, t = (SPTS.estimateTick(key, q.cur, q.goal)), reward = SPTS.parse(q.reward) }
 			end
 		end
 		return out
@@ -6756,11 +6796,33 @@ do
 
 	-- CALCULATE page: type a stat, your multiplier and a goal -> how long it takes (area jumps and ticks included).
 	-- A blank Current Stat / Multiplier uses your real one. It uses  gain per tick = multiplier x the area's Give  (no Presence / Rank bonus).
-	local CALC_STATS = { EST_STATS[1], EST_STATS[2], EST_STATS[3] }   -- Fist, Body, Psychic
+	local CALC_STATS = { EST_STATS[1], EST_STATS[2], EST_STATS[3], { name = "Tokens", key = "TOKENS", tokens = true } }   -- Fist, Body, Psychic, Tokens
 	local CALC_NAMES, CALC_BY = {}, {}
 	for i, st in ipairs(CALC_STATS) do CALC_NAMES[i] = st.name CALC_BY[st.name] = st end
 	estStat = CALC_STATS[1]
 	local calcCur, calcMult, calcGoal = nil, nil, nil
+	-- TOKENS mode: its own rows (shown instead of the stat rows when "Tokens" is picked)
+	local TK = { perMin = 500, quests = true, statRows = {}, tokRows = {} }
+	-- "3h 20m", "90m", "2d", "45s", "1.5h"  (a plain number = minutes) -> seconds
+	function TK.parseDur(text)
+		local s2 = tostring(text or ""):lower()
+		local total, found = 0, false
+		for n, u in s2:gmatch("([%d%.]+)%s*(%a*)") do
+			local v = tonumber(n)
+			if v then
+				local c = u:sub(1, 1)
+				total = total + v * ((c == "d" and 86400) or (c == "h" and 3600) or (c == "s" and 1) or 60)
+				found = true
+			end
+		end
+		return found and total or nil
+	end
+	-- show the stat rows or the token rows (the list closes the gap of a hidden row by itself)
+	function TK.apply()
+		local tk = estStat and estStat.tokens == true
+		for _, e in ipairs(TK.statRows) do if e._row and e._row.Visible == tk then e._row.Visible = not tk end end
+		for _, e in ipairs(TK.tokRows) do if e._row and e._row.Visible ~= tk then e._row.Visible = tk end end
+	end
 	-- the multiplier choices: "Your real multiplier", then 1, 2, 4, 8 ... 1,048,576 (2^0 .. 2^20)
 	local MULT_REAL = "Your real multiplier"
 	local MULT_OPTIONS, MULT_BY = { MULT_REAL }, {}
@@ -6779,8 +6841,8 @@ do
 	local estimateEntries = {
 		{
 			type = "dropdown", name = "Calculate Stat", icon = "📈", options = CALC_NAMES, default = estStat.name, width = 240,
-			desc = "Which stat to calculate (Movement Speed and Jump Force have no time estimate).",
-			callback = function(opt) estStat = CALC_BY[opt] or estStat end,
+			desc = "Which stat to calculate (Movement Speed and Jump Force have no time estimate). Tokens = the 500 you get every minute (+ quest rewards), with its own rows.",
+			callback = function(opt) estStat = CALC_BY[opt] or estStat TK.apply() end,
 		},
 		{
 			type = "input", name = "Current Stat", icon = "📍", placeholder = "blank = your real stat", default = "",
@@ -6798,15 +6860,101 @@ do
 			desc = "The amount you want to reach (K, M, B, T, Qa, Qi, Sx, Sp, Oc, No, Dc or 1e15 all work).",
 			callback = function(text) calcGoal = SPTS.parse(text) end,
 		},
+		{
+			type = "input", name = "How much do you have now?", icon = "📍", placeholder = "blank = your real tokens", default = "",
+			desc = "Tokens you have now (K, M, B, T ... or 1e9 work). Leave empty to use your real tokens.",
+			callback = function(text) TK.have = SPTS.parse(text) end,
+		},
+		{
+			type = "input", name = "How much do you want?", icon = "🎯", placeholder = "e.g. 5M (blank = skip)", default = "",
+			desc = "The token amount you want. It shows how long it takes to get there.",
+			callback = function(text) TK.want = SPTS.parse(text) end,
+		},
+		{
+			type = "input", name = "How long from now?", icon = "⏱", placeholder = "e.g. 3h 20m, 90m, 2d (blank = skip)", default = "",
+			desc = "A time from now (a plain number = minutes). It shows how many tokens you will have then.",
+			callback = function(text) TK.time = TK.parseDur(text) end,
+		},
+		{
+			type = "toggle", name = "Include Quests?", icon = "📜", default = true,
+			desc = "Adds the token rewards of the unfinished Main and Daily quests (each one when it would finish, one after another). Not counted while Auto Kill (Hunt) is on.",
+			callback = function(v) TK.quests = v == true end,
+		},
 		calcResult,
 	}
+	for i, e in ipairs(estimateEntries) do   -- rows 2-4 = stat rows, 5-8 = token rows (the dropdown is row 1, the result is last)
+		if i >= 2 and i <= 4 then TK.statRows[#TK.statRows + 1] = e elseif i >= 5 and i <= 8 then TK.tokRows[#TK.tokRows + 1] = e end
+	end
 	local function calcRefresh()
 		if calcResult._desc then
 			local st = estStat
-			local cur = calcCur or sptsStat(st.key)
-			local mult = calcMult or multOf(st.key)
+			local cur = calcCur or (not st.tokens and sptsStat(st.key)) or nil
+			local mult = calcMult or (not st.tokens and multOf(st.key)) or 1
+			TK.apply()
 			local t
-			if not cur then
+			if st.tokens then
+				-- TOKENS: 500 every minute + (Include Quests) the Main / Daily quest rewards, each added when its part would be finished
+				local rate = TK.perMin / 60
+				local tcur = TK.have or (SPTS.getTokens and SPTS.getTokens())
+				local events, note = {}, "quests not included"
+				if TK.quests then
+					local cum, unk, why, warns, items = 0, 0, nil, {}, {}
+					for _, kind in ipairs({ "Main", "Daily" }) do
+						local parts, reason, warn = SPTS.questParts(kind)
+						if not parts then why = reason break end
+						if warn then warns[#warns + 1] = warn end
+						for _, pt in ipairs(parts) do
+							if pt.t then
+								cum = cum + pt.t
+								if pt.reward and pt.reward > 0 then
+									events[#events + 1] = { cum, pt.reward }
+									items[#items + 1] = ("%s +%s at %s"):format(pt.kind, SPTS.fmt(pt.reward), duration(cum))
+								end
+							else unk = unk + 1 end
+						end
+					end
+					note = why and (why .. ", so quest rewards are not counted") or
+						((#items > 0 and table.concat(items, ", ") or "no quest rewards to add") ..
+							(unk > 0 and (", " .. unk .. " part(s) can't be worked out") or "") .. (#warns > 0 and (" (" .. table.concat(warns, "; ") .. ")") or ""))
+				end
+				local function tokensAt(sec)
+					local v = tcur + rate * sec
+					for _, e in ipairs(events) do if e[1] <= sec then v = v + e[2] end end
+					return v
+				end
+				local function timeTo(goal)
+					local have, tnow = tcur, 0
+					if have >= goal then return 0 end
+					for _, e in ipairs(events) do
+						local reach = have + rate * (e[1] - tnow)
+						if reach >= goal then return tnow + (goal - have) / rate end
+						have, tnow = reach + e[2], e[1]
+						if have >= goal then return tnow end
+					end
+					return tnow + (goal - have) / rate
+				end
+				if not tcur then
+					t = "Can't read your tokens yet. Type them in the first box."
+				elseif not TK.time and not TK.want then
+					t = ("Fill 'How much do you want?' (how long it takes) or 'How long from now?' (how many you will have). You get %d tokens every minute."):format(TK.perMin)
+				else
+					local lines = {}
+					if TK.time then
+						local after = tokensAt(TK.time)
+						lines[#lines + 1] = ("After %s: ~%s tokens (now %s, +%s from the minutes, +%s from quests)"):format(duration(TK.time), SPTS.fmt(after),
+							SPTS.fmt(tcur), SPTS.fmt(rate * TK.time), SPTS.fmt(after - tcur - rate * TK.time))
+					end
+					if TK.want then
+						if tcur >= TK.want then lines[#lines + 1] = "You already have " .. SPTS.fmt(TK.want) .. " tokens!"
+						else
+							local tt = timeTo(TK.want)
+							local fin = os.date("*t", os.time() + math.floor(tt))
+							lines[#lines + 1] = ("To reach %s tokens: ~%s (around %02d:%02d)"):format(SPTS.fmt(TK.want), duration(tt), fin.hour, fin.min)
+						end
+					end
+					t = table.concat(lines, "  ·  ") .. "  ·  " .. TK.perMin .. "/min  ·  " .. note .. "  ·  spending is not counted"
+				end
+			elseif not cur then
 				t = "Type your current stat (or open the game's stats menu once so the hub can read it)."
 			elseif not calcGoal then
 				t = "Type the stat you want in Goal above."
