@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "special 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "neartrain 1"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -2440,14 +2440,17 @@ local TAB_SCRIPTS = {
 			return hrp and hrp.Position
 		end
 
+		-- Hop If Player Near Spot only works while the training is Body Toughness (this includes Body Chains and Death Grind)
+		SPTS.nearHopOk = function() return SPTS.mainTrain == "Body Toughness" end
+
 		-- called before the hub sends you to a spot: a player near it = hop instead of going
 		SPTS.antiNear = function(cf)   -- true when a player is within the Avoid Radius of this place (used to skip it when picking a random spot)
-			if not avoidOn or os.clock() < readyAt then return false end
+			if not avoidOn or not SPTS.nearHopOk() or os.clock() < readyAt then return false end
 			local pl, d = nearestTo(cf.Position)
 			return pl ~= nil and d <= radius
 		end
 		SPTS.antiCheckSpot = function(cf)
-			if not avoidOn or os.clock() < readyAt then return false end
+			if not avoidOn or not SPTS.nearHopOk() or os.clock() < readyAt then return false end
 			local pl, d = nearestTo(cf.Position)
 			if pl and d <= radius then
 				return safeHop(("%s is %d studs from the spot"):format(pl.Name, math.floor(d + 0.5)))
@@ -2459,7 +2462,7 @@ local TAB_SCRIPTS = {
 			while alive do
 				task.wait(1)
 				pcall(function()
-					if not avoidOn or os.clock() < readyAt then return end
+					if not avoidOn or not SPTS.nearHopOk() or os.clock() < readyAt then return end
 					local pos = (SPTS.lastSpotCF and os.clock() - (SPTS.lastSpotAt or -999) < 20) and SPTS.lastSpotCF.Position or myPos()
 					if not pos then return end
 					local pl, d = nearestTo(pos)
@@ -2618,6 +2621,7 @@ local TAB_SCRIPTS = {
 				local working = SPTS.trainOn or SPTS.killOn or SPTS.huntActive or SPTS.currentSpot ~= nil   -- (Auto Train / Auto Kill / Auto Quest training)
 				local why
 				if not avoidOn then why = "Hop If Player Near Spot is off"
+				elseif not SPTS.nearHopOk() then why = "Hop If Player Near Spot only works with Body Toughness / Body Chains / Death Grind"
 				elseif not auraOn then why = "Show Aura is off"
 				elseif not working then why = "nothing is training or hunting right now"
 				elseif not (hrp and hum and hum.Health > 0) then why = "you have no character right now" end
@@ -2732,7 +2736,7 @@ local TAB_SCRIPTS = {
 			},
 			{
 				type = "toggle", name = "Hop If Player Near Spot", icon = "🏃", default = false,
-				desc = "If a player is near the training spot you are going to (or at), the hub hops servers instead.",
+				desc = "If a player is near the training spot you are going to (or at), the hub hops servers instead. Only while training Body Toughness (Body Chains / Death Grind too).",
 				callback = function(v) avoidOn = v == true end,
 			},
 			auraEntry,
@@ -13649,6 +13653,9 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 12  ·  4 Dec 2026", lines = {
+			"Hop If Player Near Spot (Anti Report) now only works while the training is Body Toughness - that includes Body Chains and Death Grind. With Fist / Psychic / Movement / Jump a player near the spot no longer makes the hub hop. The Show Aura circle follows the same rule.",
+		} },
 		{ title = "Update 11  ·  4 Dec 2026", lines = {
 			"Normal / Special is back: the loader sets getgenv().SPTS_SPECIAL = true for Special accounts. Special: all Main Train / Sub Train options, Shop tab, Hunt without a key, Players page, Servers page. Normal: shorter Sub Train lists, no Shop / Servers, Hunt tab needs a key. Without the flag the hub runs as Normal.",
 		} },
