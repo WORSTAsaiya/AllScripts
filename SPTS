@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "nocache 18"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "nocache 23"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -2471,7 +2471,10 @@ local TAB_SCRIPTS = {
 		end
 
 		-- Hop If Player Near Spot only works while the training is Body Toughness (this includes Body Chains and Death Grind)
-		SPTS.nearHopOk = function() return SPTS.mainTrain == "Body Toughness" end
+		SPTS.nearHopOk = function()   -- only while the hub is really working (Auto Train / Auto Kill / Hunt / at a spot), not just because the Main Train dropdown says so
+			if not grinding() then return false end
+			return SPTS.mainTrain == "Body Toughness" or (SPTS.UM_OK == true and SPTS.dontDie == true)   -- (Hidden / Under the Map ON counts too)
+		end
 
 		-- called before the hub sends you to a spot: a player near it = hop instead of going
 		SPTS.antiNear = function(cf)   -- true when a player is within the Avoid Radius of this place (used to skip it when picking a random spot)
@@ -2829,7 +2832,7 @@ local TAB_SCRIPTS = {
 			},
 			{
 				type = "toggle", name = "Hop If Player Near Spot", icon = "🏃", default = false,
-				desc = "If a player is near the training spot you are going to (or at), the hub hops servers instead. Only while training Body Toughness (Body Chains / Death Grind too).",
+				desc = "If a player is near the training spot you are going to (or at), the hub hops servers instead. Only while training Body Toughness (Body Chains / Death Grind too) or while Hidden (Under the Map) is ON.",
 				callback = function(v) avoidOn = v == true end,
 			},
 			auraEntry,
@@ -8174,6 +8177,7 @@ do
 	local AREA_LEASH = 80    -- studs: further than this from the target's area -> back to it
 	local HUNT_MIN_HP = 0.4  -- under 40 % HP it doesn't go (back) to a target: Auto Train (Death Grind too) keeps going meanwhile
 	local PULL_RANGE = 300   -- studs: targets this close to you are pulled
+	local PULL_RANGE_BOTH = 450   -- ("Rogue + Slayer": they stand further apart, so the pull reaches further)
 	local R_EVERY    = 1.05  -- seconds between two punches (the game's Sphere Punch cooldown is 1 s)
 	-- x2 SKILL SPEED gamepass (5145588): the game's cooldown is halved (0.5 s) -> punches every 0.55 s
 	local X2_PASS, R_EVERY_X2 = 5145588, 0.55
@@ -8190,6 +8194,7 @@ do
 	local function rEvery() return SPTS.x2Skill and R_EVERY_X2 or R_EVERY end
 	local SCAN_EVERY = 1.5   -- seconds between map scans for Bullies (scanning is slow)
 	local STACK_DIST = 6     -- studs in front of you where every target is stacked
+	local HIDDEN_DOWN = 12   -- studs LOWER than you the stack is held while Hidden (Under the Map) is ON: the Sphere goes DOWN, nobody sees it
 	local RESPAWN    = 15    -- default of the "Respawn Wait" slider: seconds you train after clearing a target, then come back
 	SPTS.respawnWait = RESPAWN
 	local VIM_ok, VIM = pcall(function() return game:GetService("VirtualInputManager") end)
@@ -8625,10 +8630,11 @@ do
 				local look = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
 				if look.Magnitude < 0.01 then look = Vector3.new(target.cf.LookVector.X, 0, target.cf.LookVector.Z) end
 				if look.Magnitude < 0.01 then look = Vector3.new(0, 0, -1) end
-				local spot = CFrame.new(hrp.Position + look.Unit * STACK_DIST)
+				local spot = CFrame.new(hrp.Position + look.Unit * STACK_DIST - Vector3.new(0, UM.on() and HIDDEN_DOWN or 0, 0))
 				local n, sum, stack, nearest, nd = 0, Vector3.zero, {}, nil, nil
+				local pullRange = (target.name == "Rogue + Slayer") and PULL_RANGE_BOTH or PULL_RANGE
 				for _, b in ipairs(cache) do
-					if b.hum.Parent and b.hum.Health > 0 and (b.root.Position - hrp.Position).Magnitude < PULL_RANGE then
+					if b.hum.Parent and b.hum.Health > 0 and (b.root.Position - hrp.Position).Magnitude < pullRange then
 						if pulling() then
 							pcall(function()
 								b.root.AssemblyLinearVelocity = Vector3.zero
@@ -9630,8 +9636,8 @@ do
 		end)
 	end
 	local spamRow = {
-		type = "toggle", name = "Spam Sphere", icon = "💥", default = false, noSave = true,
-		desc = "Sends the Sphere Punch again and again (every cooldown) in front of you, even when there is no NPC. Not saved: it is off every time you execute.",
+		type = "toggle", name = "Spam Sphere", icon = "💥", default = false,
+		desc = "Sends the Sphere Punch again and again (every cooldown) in front of you, even when there is no NPC. Saved like the other toggles: if it was on, it is on again after you execute.",
 		callback = function(v)
 			SPTS.spamSphere = v == true
 			if SPTS.spamSphere then startSpam() end
@@ -14680,6 +14686,21 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 46  ·  5 Dec 2026", lines = {
+			"Fix: Hop If Player Near Spot no longer hops when nothing is running. Before, the Main Train dropdown on Body Toughness was enough, even with Auto Train off. Now the hub must be working (Auto Train, Auto Kill, Hunt, or standing at a training spot). Not tested in-game.",
+		} },
+		{ title = "Update 45  ·  5 Dec 2026", lines = {
+			"Hop If Player Near Spot now also works while Hidden (Under the Map) is ON, whatever the main training is. A player inside the Avoid Radius (measured from where you stand under the map) makes the hub hop. Before, it only worked while training Body Toughness. Not tested in-game.",
+		} },
+		{ title = "Update 44  ·  5 Dec 2026", lines = {
+			"Hunt with Hidden (Under the Map) ON: the pulled NPCs are now held 12 studs LOWER than you (still 6 in front), so the Sphere Punch goes down toward them and nobody can see the ball in the sky. (With the real R key, the mouse is put on them as before; if they're off screen the remote is used.) Not tested in-game.",
+		} },
+		{ title = "Update 43  ·  5 Dec 2026", lines = {
+			"Spam Sphere is now saved like the other toggles: if it was ON, it is ON again after you execute (it was always OFF before). Not tested in-game.",
+		} },
+		{ title = "Update 42  ·  5 Dec 2026", lines = {
+			"Hunt: target \"Rogue + Slayer\" now pulls NPCs up to 450 studs away (was 300), so it gets all the Rogue and the Slayer. Every other target is still 300. Not tested in-game.",
+		} },
 		{ title = "Update 41  ·  5 Dec 2026", lines = {
 			"NEW Move Method: Player Mode (Settings > General). The hub flies you to the place like a player: fixed points (A first, the gates, the ways in), turning slowly like the arrow keys, looking the way it flies. No tween, no long teleports. It lands after arriving (not while Hunt runs, not under the map, not while the chain / Meditate stays in the air) and takes off again on the next move.",
 			"Where you are is worked out from your position, so no Reset is needed: the area you are in has an exit, then the way goes on. After a death it plans again from the spawn. Same area = straight there. Can't fly (or 3 failed take-offs) = jump, then teleport. Stuck 3 s within 10 studs = teleport to that point.",
