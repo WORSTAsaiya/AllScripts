@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "router 2"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "nocache 9"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -1922,6 +1922,15 @@ local HOP = (function()
 		end
 		return t
 	end
+	-- one Logs line at start: which version this is and why (the loader's flag), so "why am I Normal?" is easy to answer
+	task.spawn(function()
+		task.wait(2)
+		local flag = env and env.SPTS_SPECIAL
+		local why = (flag == true) and "the loader said Special"
+			or (flag == false) and "the loader said Normal (this account name is not in its list)"
+			or "no loader flag - the hub was run directly (or an old autoexecute ran it)"
+		SPTS.log("info", ("Version: %s  |  account: %s  |  %s"):format(SPTS.SPECIAL and "Special" or "Normal", player.Name, why))
+	end)
 	local recent = loadRecent()
 	recent[game.JobId] = os.time()
 	pcall(Store.write, RECENT_FILE, HttpService:JSONEncode(recent))
@@ -1942,7 +1951,7 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 local f = %q
 if isfile and readfile and isfile(f) and readfile(f) == "0" then return end
 task.wait(3)
-loadstring(game:HttpGet(%q))()
+loadstring(game:HttpGet(%q .. "?t=" .. os.time()))()   -- (the number makes the executor fetch a fresh copy, not a cached old one)
 ]]):format(game.PlaceId, STORE_DIR .. "/autoexec.txt", SCRIPT_URL))
 		return true
 	end
@@ -2440,6 +2449,26 @@ local TAB_SCRIPTS = {
 			local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 			return hrp and hrp.Position
 		end
+		-- ROUND RADIUS: ON = a ball (3D distance: a player above or below you counts too). OFF = flat: sideways distance only,
+		-- and only players at about your height (within FLAT_HEIGHT studs up or down).
+		local roundOn = true
+		local FLAT_HEIGHT = 10
+		local function nearestIn(pos)   -- like nearestTo, but measured the way the Round Radius toggle says
+			local best, bestD
+			for _, pl in ipairs(Players:GetPlayers()) do
+				if pl ~= player and not isFriend(pl) then
+					local hrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+					if hrp then
+						local off = hrp.Position - pos
+						local d
+						if roundOn then d = off.Magnitude
+						elseif math.abs(off.Y) <= FLAT_HEIGHT then d = Vector3.new(off.X, 0, off.Z).Magnitude end
+						if d and (not bestD or d < bestD) then best, bestD = pl, d end
+					end
+				end
+			end
+			return best, bestD
+		end
 
 		-- Hop If Player Near Spot only works while the training is Body Toughness (this includes Body Chains and Death Grind)
 		SPTS.nearHopOk = function() return SPTS.mainTrain == "Body Toughness" end
@@ -2447,12 +2476,12 @@ local TAB_SCRIPTS = {
 		-- called before the hub sends you to a spot: a player near it = hop instead of going
 		SPTS.antiNear = function(cf)   -- true when a player is within the Avoid Radius of this place (used to skip it when picking a random spot)
 			if not avoidOn or not SPTS.nearHopOk() or os.clock() < readyAt then return false end
-			local pl, d = nearestTo(cf.Position)
+			local pl, d = nearestIn(cf.Position)
 			return pl ~= nil and d <= radius
 		end
 		SPTS.antiCheckSpot = function(cf)
 			if not avoidOn or not SPTS.nearHopOk() or os.clock() < readyAt then return false end
-			local pl, d = nearestTo(cf.Position)
+			local pl, d = nearestIn(cf.Position)
 			if pl and d <= radius then
 				return safeHop(("%s is %d studs from the spot"):format(pl.Name, math.floor(d + 0.5)))
 			end
@@ -2466,12 +2495,66 @@ local TAB_SCRIPTS = {
 					if not avoidOn or not SPTS.nearHopOk() or os.clock() < readyAt then return end
 					local pos = (SPTS.lastSpotCF and os.clock() - (SPTS.lastSpotAt or -999) < 20) and SPTS.lastSpotCF.Position or myPos()
 					if not pos then return end
-					local pl, d = nearestTo(pos)
+					local pl, d = nearestIn(pos)
 					if pl and d <= radius then
 						safeHop(("%s is %d studs away"):format(pl.Name, math.floor(d + 0.5)))
 					end
 				end)
 			end
+		end)
+
+		-- HOP FOR ALL (test): a player inside the Avoid Radius AROUND YOU, whatever you are doing -> a pop-up says the hub would hop. It does NOT hop.
+		local hopAllOn = false
+		local hopAllGui, hopAllText
+		local function hopAllPopup(text)
+			if not hopAllGui then
+				hopAllGui = Instance.new("ScreenGui")
+				hopAllGui.Name = "WORSTHopAllPopup"
+				hopAllGui.ResetOnSpawn = false
+				hopAllGui.IgnoreGuiInset = true
+				hopAllGui.DisplayOrder = 2147483646
+				hopAllGui.Parent = record.guiHome or gui.Parent
+				local f = Instance.new("Frame")
+				f.AnchorPoint = Vector2.new(0.5, 0)
+				f.Position = UDim2.new(0.5, 0, 0, 70)
+				f.Size = UDim2.fromOffset(420, 64)
+				f.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+				f.BackgroundTransparency = 0.1
+				f.Parent = hopAllGui
+				local c = Instance.new("UICorner") c.CornerRadius = UDim.new(0, 14) c.Parent = f
+				local st = Instance.new("UIStroke") st.Color = Color3.fromRGB(230, 230, 230) st.Thickness = 2 st.Parent = f
+				hopAllText = Instance.new("TextLabel")
+				hopAllText.BackgroundTransparency = 1
+				hopAllText.Size = UDim2.new(1, -20, 1, 0)
+				hopAllText.Position = UDim2.fromOffset(10, 0)
+				hopAllText.Font = Enum.Font.GothamBold
+				hopAllText.TextSize = 15
+				hopAllText.TextWrapped = true
+				hopAllText.TextColor3 = Color3.new(1, 1, 1)
+				hopAllText.Parent = f
+			end
+			hopAllText.Text = text
+			hopAllGui.Enabled = true
+		end
+		task.spawn(function()
+			local wasNear = false
+			while alive do
+				task.wait(0.5)
+				pcall(function()
+					local pos = hopAllOn and os.clock() >= readyAt and myPos() or nil
+					local pl, d
+					if pos then pl, d = nearestIn(pos) end
+					if pl and d <= radius then
+						hopAllPopup(("%s is %d studs from you.\nThe hub WOULD hop now (test: it is not hopping)"):format(pl.Name, math.floor(d + 0.5)))
+						if not wasNear then SPTS.log("info", ("Hop for all (test): %s entered the radius (%d studs) - would hop"):format(pl.Name, math.floor(d + 0.5))) end
+						wasNear = true
+					else
+						if hopAllGui then hopAllGui.Enabled = false end
+						wasNear = false
+					end
+				end)
+			end
+			pcall(function() if hopAllGui then hopAllGui:Destroy() end end)
 		end)
 
 		-- deaths to players: the first one goes back to training, the second one (inside the reset time) hops
@@ -2575,6 +2658,15 @@ local TAB_SCRIPTS = {
 			disc.Color = Color3.fromRGB(110, 110, 110)
 			disc.Shape = Enum.PartType.Cylinder
 			disc.Parent = folder
+			-- ROUND RADIUS ON: a see-through grey ball around you (the real shape of the check). OFF: only the flat circle.
+			local ball = Instance.new("Part")
+			ball.Name = "Ball"
+			ball.Anchored, ball.CanCollide, ball.CanQuery, ball.CanTouch, ball.CastShadow = true, false, false, false, false
+			ball.Material = Enum.Material.SmoothPlastic
+			ball.Color = Color3.fromRGB(130, 130, 130)
+			ball.Shape = Enum.PartType.Ball
+			ball.Transparency = 0.88
+			ball.Parent = folder
 			local embers = Instance.new("ParticleEmitter")
 			embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 			embers.LightEmission = 0.7
@@ -2619,12 +2711,9 @@ local TAB_SCRIPTS = {
 				local char = player.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				local working = SPTS.trainOn or SPTS.killOn or SPTS.huntActive or SPTS.currentSpot ~= nil   -- (Auto Train / Auto Kill / Auto Quest training)
+				-- the ring follows the Show Aura toggle only (no other conditions)
 				local why
-				if not avoidOn then why = "Hop If Player Near Spot is off"
-				elseif not SPTS.nearHopOk() then why = "Hop If Player Near Spot only works with Body Toughness / Body Chains / Death Grind"
-				elseif not auraOn then why = "Show Aura is off"
-				elseif not working then why = "nothing is training or hunting right now"
+				if not auraOn then why = "Show Aura is off"
 				elseif not (hrp and hum and hum.Health > 0) then why = "you have no character right now" end
 				if why ~= lastWhy then
 					lastWhy = why
@@ -2638,6 +2727,9 @@ local TAB_SCRIPTS = {
 				local down = hum.HipHeight + hrp.Size.Y / 2
 				local center = CFrame.new(hrp.Position - Vector3.new(0, down - 0.15, 0))
 				disc.CFrame = center * CFrame.Angles(0, 0, math.pi / 2)
+				ball.Size = Vector3.new(radius * 2, radius * 2, radius * 2)
+				ball.CFrame = CFrame.new(hrp.Position)
+				ball.Transparency = roundOn and (0.88 + math.sin(os.clock() * 1.6) * 0.02) or 1
 				disc.Transparency = 0.25 + math.sin(os.clock() * 1.6) * 0.03
 				local head = (os.clock() * 0.35) % 1   -- two lights spin around the ring
 				for k = 1, N do
@@ -2654,7 +2746,7 @@ local TAB_SCRIPTS = {
 		end
 		auraEntry = {
 			type = "toggle", name = "Show Aura", icon = "🔵", default = false,
-			desc = "Shows a grey circle around you with the Avoid Radius, while Auto Train or Auto Kill is working. Only you can see it.",
+			desc = "Shows a grey circle around you with the Avoid Radius, whenever this is on. Only you can see it.",
 			callback = function(v) auraOn = v == true end,
 		}
 		-- the row slides open under "Hop If Player Near Spot" while that toggle is on
@@ -2742,9 +2834,19 @@ local TAB_SCRIPTS = {
 			},
 			auraEntry,
 			{
-				type = "slider", name = "Avoid Radius", icon = "📏", min = 20, max = 300, default = 20, step = 5, suffix = " studs",
+				type = "slider", name = "Avoid Radius", icon = "📏", min = 20, max = 1000, default = 20, step = 5, suffix = " studs",
 				desc = "How close a player has to be to the spot. Watch Nearest Player below to pick a good number.",
 				callback = function(v) radius = tonumber(v) or radius end,
+			},
+			{
+				type = "toggle", name = "Round Radius", icon = "🔵", default = true,
+				desc = "ON: a round ball - a player above or below you counts too. OFF: flat - only players at about your height (10 studs up or down) inside the radius count. Used by Hop If Player Near Spot and Hop for all.",
+				callback = function(v) roundOn = v == true end,
+			},
+			{
+				type = "toggle", name = "Hop for all (Test)", icon = "🚪", default = false,
+				desc = "TEST ONLY. Whatever you are doing, if a player comes inside the Avoid Radius around you, a pop-up says the hub would hop. It does NOT hop. The pop-up goes away when they leave the radius.",
+				callback = function(v) hopAllOn = v == true end,
 			},
 			{
 				type = "toggle", name = "Ignore Friends", icon = "🤝", default = true,
@@ -7306,27 +7408,39 @@ do
 	local NEED_BT, NEED_FS = 100e6, 50e6
 	local TARGETS = {   -- (in tier order: this is also the order of the Target dropdown)
 		{ name = "Bully", names = { "bully" }, needs = true,
-			cf = CFrame.new(492.793212890625, 249.28199768066406, 686.3600463867188, 0.3826415240764618, 8.54769499625263e-09, -0.9238969087600708, -2.4712699442375197e-08, 1, -9.832372693807656e-10, 0.9238969087600708, 2.3208214017245155e-08, 0.3826415240764618) },
+			cf = CFrame.new(492.793212890625, 249.28199768066406, 686.3600463867188, 0.3826415240764618, 8.54769499625263e-09, -0.9238969087600708, -2.4712699442375197e-08, 1, -9.832372693807656e-10, 0.9238969087600708, 2.3208214017245155e-08, 0.3826415240764618),
+			cfUnder = CFrame.new(505.4705505371094, 122.7073974609375, 686.3409423828125, -0.2276787906885147, -0.026425877586007118, 0.9733776450157166, -9.273602719073182e-12, 0.9996317028999329, 0.027138637378811836, -0.9737362861633301, 0.006178892217576504, -0.22759494185447693) },
 		{ name = "Gangster", names = { "gangster" }, needBT = 16e9, needFS = 10e9,   -- (tested: no deaths from here)
-			cf = CFrame.new(-336.9456787109375, 249.30551147460938, -147.54061889648438, -0.7313212156295776, 2.633148099562277e-08, 0.6820331811904907, 9.567330261361917e-10, 1, -3.758145794563461e-08, -0.6820331811904907, -2.6831592947473837e-08, -0.7313212156295776) },
+			cf = CFrame.new(-336.9456787109375, 249.30551147460938, -147.54061889648438, -0.7313212156295776, 2.633148099562277e-08, 0.6820331811904907, 9.567330261361917e-10, 1, -3.758145794563461e-08, -0.6820331811904907, -2.6831592947473837e-08, -0.7313212156295776),
+			cfUnder = CFrame.new(-355.33502197265625, 124.45430755615234, -146.63705444335938, -0.0464170016348362, -0.0029301231261342764, 0.9989178776741028, 7.1527254605352475e-12, 0.9999957084655762, 0.0029332847334444523, -0.9989221692085266, 0.00013615428179036826, -0.04641680046916008) },
 		{ name = "Crusher", names = { "crusher" },
-			cf = CFrame.new(-347.2413024902344, 247.95269775390625, -701.3753051757812, -0.7776007056236267, 4.3723307641130305e-08, -0.628758430480957, 6.075062231047923e-09, 1, 6.20259470451856e-08, 0.628758430480957, 4.441167078539365e-08, -0.7776007056236267) },
+			cf = CFrame.new(-347.2413024902344, 247.95269775390625, -701.3753051757812, -0.7776007056236267, 4.3723307641130305e-08, -0.628758430480957, 6.075062231047923e-09, 1, 6.20259470451856e-08, 0.628758430480957, 4.441167078539365e-08, -0.7776007056236267),
+			cfUnder = CFrame.new(-347.14752197265625, 124.47986602783203, -701.232177734375, -0.0464170016348362, -0.00293012335896492, 0.9989178776741028, 1.0134390722449371e-11, 0.9999957084655762, 0.002933284966275096, -0.9989221692085266, 0.0001361542963422835, -0.04641680046916008) },
 		{ name = "Scarface", names = { "scarface" },
-			cf = CFrame.new(-2278.56298828125, 246.09629821777344, 582.5565795898438, -0.9832631349563599, -4.754829063813304e-08, -0.18219128251075745, -4.456400404251326e-08, 1, -2.0473814643651167e-08, 0.18219128251075745, -1.201197363798201e-08, -0.9832631349563599) },
+			cf = CFrame.new(-2278.56298828125, 246.09629821777344, 582.5565795898438, -0.9832631349563599, -4.754829063813304e-08, -0.18219128251075745, -4.456400404251326e-08, 1, -2.0473814643651167e-08, 0.18219128251075745, -1.201197363798201e-08, -0.9832631349563599),
+			cfUnder = CFrame.new(-2278.62060546875, 124.42417907714844, 582.7819213867188, -0.0464169979095459, -0.0029301238246262074, 0.9989178776741028, 4.939789029212438e-12, 0.9999957084655762, 0.0029332854319363832, -0.9989221692085266, 0.00013615431089419872, -0.04641680046916008) },
 		{ name = "The Bolt", names = { "the bolt" },
-			cf = CFrame.new(-2293.96923828125, 246.09629821777344, 1400.876953125, -0.9890100955963135, -1.1950902489843429e-08, 0.14784781634807587, -8.859021072282758e-09, 1, 2.157110579048549e-08, -0.14784781634807587, 2.002425603109259e-08, -0.9890100955963135) },
+			cf = CFrame.new(-2293.96923828125, 246.09629821777344, 1400.876953125, -0.9890100955963135, -1.1950902489843429e-08, 0.14784781634807587, -8.859021072282758e-09, 1, 2.157110579048549e-08, -0.14784781634807587, 2.002425603109259e-08, -0.9890100955963135),
+			cfUnder = CFrame.new(-2293.966064453125, 124.42619323730469, 1400.9227294921875, 0.7051237225532532, -0.053537461906671524, 0.7070603370666504, 5.427477578479056e-09, 0.9971456527709961, 0.07550224661827087, -0.7090842723846436, -0.05323841795325279, 0.7031110525131226) },
 		{ name = "Primal", names = { "primal" },
-			cf = CFrame.new(712.9458618164062, 2677.583740234375, -2976.531982421875, -0.7294393181800842, -5.130388558427512e-08, -0.6840454936027527, -1.6433149951922132e-08, 1, -5.747702047642633e-08, 0.6840454936027527, -3.068497989033858e-08, -0.7294393181800842) },
+			cf = CFrame.new(712.9458618164062, 2677.583740234375, -2976.531982421875, -0.7294393181800842, -5.130388558427512e-08, -0.6840454936027527, -1.6433149951922132e-08, 1, -5.747702047642633e-08, 0.6840454936027527, -3.068497989033858e-08, -0.7294393181800842),
+			cfUnder = CFrame.new(712.8800048828125, 2577.576416015625, -2976.542724609375, 0.3393864333629608, -0.21087510883808136, 0.9167052507400513, -3.211333421404561e-09, 0.9745475649833679, 0.2241809070110321, -0.9406470656394958, -0.0760839581489563, 0.33074820041656494) },
 		{ name = "Rogue", names = { "rogue" },
-			cf = CFrame.new(1105.9505615234375, 246.71112060546875, -2380.462890625, -0.5174376368522644, -8.285737607138799e-08, 0.8557209372520447, -4.5357800848577767e-10, 1, 9.655330046598465e-08, -0.8557209372520447, 4.957217569767636e-08, -0.5174376368522644) },
+			cf = CFrame.new(1105.9505615234375, 246.71112060546875, -2380.462890625, -0.5174376368522644, -8.285737607138799e-08, 0.8557209372520447, -4.5357800848577767e-10, 1, 9.655330046598465e-08, -0.8557209372520447, 4.957217569767636e-08, -0.5174376368522644),
+			-- "Under the Map (Risky)" ON: this spot instead (far enough that they can't attack, close enough that they spawn)
+			cfUnder = CFrame.new(1179.79150390625, 124.4358901977539, -2254.838134765625, -0.15057815611362457, 0.2108849436044693, 0.9658435583114624, -2.0963741853563533e-09, 0.9769830107688904, -0.2133171707391739, -0.988598108291626, -0.03212090954184532, -0.14711230993270874) },
 		{ name = "Slayer", names = { "slayer" },
-			cf = CFrame.new(963.2611694335938, 247.64891052246094, -2575.990966796875, -0.5900475978851318, -1.0303516373433297e-10, 0.8073684573173523, -7.46106607607544e-08, 1, -5.4399951210371e-08, -0.8073684573173523, -9.233685460685592e-08, -0.5900475978851318) },
+			cf = CFrame.new(963.2611694335938, 247.64891052246094, -2575.990966796875, -0.5900475978851318, -1.0303516373433297e-10, 0.8073684573173523, -7.46106607607544e-08, 1, -5.4399951210371e-08, -0.8073684573173523, -9.233685460685592e-08, -0.5900475978851318),
+			cfUnder = CFrame.new(660.0868530273438, 124.44527435302734, -2420.366943359375, 0.7678411602973938, -0.15935689210891724, -0.6205040812492371, -8.866465783796684e-09, 0.9685686826705933, -0.24874630570411682, 0.6406402587890625, 0.1909976601600647, 0.7437068819999695) },
 		{ name = "Rogue + Slayer", names = { "rogue", "slayer" },   -- same island: stands between them and kills both
-			cf = CFrame.new(963.2611694335938, 247.64891052246094, -2575.990966796875, -0.5900475978851318, -1.0303516373433297e-10, 0.8073684573173523, -7.46106607607544e-08, 1, -5.4399951210371e-08, -0.8073684573173523, -9.233685460685592e-08, -0.5900475978851318) },
+			cf = CFrame.new(963.2611694335938, 247.64891052246094, -2575.990966796875, -0.5900475978851318, -1.0303516373433297e-10, 0.8073684573173523, -7.46106607607544e-08, 1, -5.4399951210371e-08, -0.8073684573173523, -9.233685460685592e-08, -0.5900475978851318),
+			cfUnder = CFrame.new(963.1048583984375, 124.53071594238281, -2576.120849609375, -0.002801403170451522, -0.008676943369209766, 0.9999584555625916, 8.334574892222835e-13, 0.999962329864502, 0.008676977828145027, -0.9999960660934448, 0.00002430771382933017, -0.0028012976981699467) },
 		{ name = "Champion", names = { "champion" },
-			cf = CFrame.new(-2235.695556640625, 244.47647094726562, -1965.85986328125, -0.9987974166870117, -4.9281414504775967e-08, -0.049027711153030396, -5.031258965004781e-08, 1, 1.9798459760522746e-08, 0.049027711153030396, 2.2241360753127992e-08, -0.9987974166870117) },
+			cf = CFrame.new(-2235.695556640625, 244.47647094726562, -1965.85986328125, -0.9987974166870117, -4.9281414504775967e-08, -0.049027711153030396, -5.031258965004781e-08, 1, 1.9798459760522746e-08, 0.049027711153030396, 2.2241360753127992e-08, -0.9987974166870117),
+			cfUnder = CFrame.new(-2235.550537109375, 124.46719360351562, -1966.005859375, -0.22767974436283112, 0.0763506218791008, 0.9707381129264832, -1.1717550540968347e-10, 0.996921181678772, -0.07840997725725174, -0.973736047744751, -0.017852364107966423, -0.22697876393795013) },
 		{ name = "Overlord", names = { "overlord" },
-			cf = CFrame.new(-2016.5736083984375, 244.59310913085938, -1971.781982421875, -0.9999335408210754, -2.988218739119475e-08, -0.011526615358889103, -2.9032412030005617e-08, 1, -7.389024858639459e-08, 0.011526615358889103, -7.355069442382955e-08, -0.9999335408210754) },
+			cf = CFrame.new(-2016.5736083984375, 244.59310913085938, -1971.781982421875, -0.9999335408210754, -2.988218739119475e-08, -0.011526615358889103, -2.9032412030005617e-08, 1, -7.389024858639459e-08, 0.011526615358889103, -7.355069442382955e-08, -0.9999335408210754),
+			cfUnder = CFrame.new(-2016.574951171875, 124.6078872680664, -1971.697265625, -0.22767972946166992, 0.07635065913200378, 0.9707381129264832, 5.020396320887244e-10, 0.996921181678772, -0.07841001451015472, -0.973736047744751, -0.01785236969590187, -0.22697874903678894) },
 	}
 	-- HUNT SPOTS: none. Every visit uses the target's own CFrame above (you land a few studs behind it and WALK onto it).
 	local HUNT_SPOTS = {}   -- (empty on purpose: every target uses ONLY its own CFrame in TARGETS above, no random spots)
@@ -7344,6 +7458,7 @@ do
 	for _, t in ipairs(TARGETS) do
 		if UNDER[t.name] and t.cf then t.cf, t.under = t.cf - Vector3.new(0, UNDER_DEPTH, 0), true end
 	end
+	for _, t in ipairs(TARGETS) do if t.cfUnder then t.cfNormal = t.cf end end   -- (Rogue / Slayer: the normal spot, kept for when "Under the Map" is off)
 	local target = TARGETS[1]
 	-- the minimums the hub itself uses (shown in the SPTS Wiki > NPC pop-up): name -> { bt, fs }
 	SPTS.huntNeeds = {}
@@ -7415,7 +7530,70 @@ do
 	end
 	-- too strong for you (yet): your Fist + Body is under its recommended TP
 	-- (no board / no reading -> not blocked here; the death check still protects you)
+	-- UNDER THE MAP (Risky), Special only. ON = every NPC is hunted from its spot under the map (far enough that they can't hit you, close
+	-- enough that they spawn). Per NPC:
+	--   1. Total Power (Fist + Body) must reach the minimum: Rogue 20Qi, the others the recommended TP (the board / Wiki number).
+	--   2. At its NORMAL spot ONE Sphere Punch must take 30% of its HP. Passed = it uses the under-the-map spot from then on.
+	--      Not passed = it trains until your FIST (only Fist, not Body Toughness) is enough, then it tests again.
+	--   It ignores the "died here" lock and Too Tough. Saved in WORST - SPTS/hunt_under.json.
+	SPTS.dontDie = false
+	-- ONLY these accounts get Under the Map (the toggle is hidden for everyone else and it never turns on)
+	SPTS.UM_USERS = { ["worst_uron"] = true, ["875387548"] = true, ["w_testsa"] = true }
+	SPTS.UM_OK = SPTS.SPECIAL == true and SPTS.UM_USERS[player.Name:lower()] == true
+	local UM = { ok = {}, fail = {}, zero = {}, MIN = { Rogue = 20e18 } }
+	pcall(function()
+		local raw = Store.read("hunt_under.json")
+		local d = raw and HttpService:JSONDecode(raw)
+		if type(d) == "table" then
+			if type(d.ok) == "table" then UM.ok = d.ok end
+			if type(d.fail) == "table" then UM.fail = d.fail end
+		end
+	end)
+	function UM.save() pcall(Store.write, "hunt_under.json", HttpService:JSONEncode({ ok = UM.ok, fail = UM.fail })) end
+	function UM.on() return SPTS.UM_OK == true and SPTS.dontDie == true end
+	function UM.name(name) return UM.on() and TARGET_BY[name] ~= nil end
+	-- the Total Power needed (nil = unknown: nothing blocks a picked NPC, but "Strongest" skips it)
+	function UM.need(name)
+		local t = TARGET_BY[name]
+		if not t then return nil end
+		local need
+		for _, part in ipairs(t.names) do
+			local disp = part:gsub("^%l", string.upper):gsub(" %l", string.upper)
+			local b = readBoards()[disp]
+			local n = UM.MIN[disp] or (b and b.req and b.req * FIGHT_MARGIN)
+			if n and (not need or n > need) then need = n end
+		end
+		return need
+	end
+	-- why this NPC can't be hunted under the map right now (text), or nil
+	function UM.blocked(name)
+		local need, tp = UM.need(name), myTP()
+		if need and tp and tp < need then
+			return ("needs %s Total Power (you have %s)"):format(SPTS.fmt(need), SPTS.fmt(tp))
+		end
+		local f = UM.fail[name]
+		if f then
+			local fs = sptsStat("FS")
+			if fs and fs >= f.needFS then
+				UM.fail[name], UM.zero[name] = nil, nil
+				UM.save()
+			elseif fs then
+				return ("needs %s Fist to take 30%% of its HP in one punch (you have %s)"):format(SPTS.fmt(f.needFS), SPTS.fmt(fs))
+			end
+		end
+		return nil
+	end
+	-- each NPC stands on its under-the-map spot only when it PASSED the 30% test (and the toggle is on); else its normal spot
+	function UM.apply()
+		for _, t in ipairs(TARGETS) do
+			if t.cfUnder then
+				local want = (UM.on() and UM.ok[t.name]) and t.cfUnder or t.cfNormal
+				if t.cf ~= want then t.cf = want end
+			end
+		end
+	end
 	local function impossible(name)
+		if UM.name(name) then return false end
 		local own = TARGET_BY[name]
 		if own and own.needBT then   -- this NPC has its own tested minimum (Gangster: 16B Body + 10B Fist)
 			local bt, fs = sptsStat("BT"), sptsStat("FS")
@@ -7439,7 +7617,10 @@ do
 		local need, tp = retestTP(r), myTP()
 		return (need and tp and tp >= need) and true or false
 	end
-	local function locked(name) return not allowedInAll(name) end
+	local function locked(name)
+		if UM.name(name) then return false end
+		return not allowedInAll(name)
+	end
 	local AREA_LEASH = 80    -- studs: further than this from the target's area -> back to it
 	local HUNT_MIN_HP = 0.4  -- under 40 % HP it doesn't go (back) to a target: Auto Train (Death Grind too) keeps going meanwhile
 	local PULL_RANGE = 300   -- studs: targets this close to you are pulled
@@ -7525,6 +7706,7 @@ do
 	local tested = {}   -- name -> true: passed the damage test this session (no need to test again)
 	-- true while the NPC is marked Too Tough and your Fist hasn't reached its needed Fist yet
 	local function tooTough(name)
+		if UM.name(name) then return false end
 		local t = tough[name]
 		if not t then return false end
 		local fs = sptsStat("FS")
@@ -7540,6 +7722,7 @@ do
 	fightable = function(name)
 		local t = TARGET_BY[name]
 		if not t then return false end
+		if UM.on() then return UM.need(name) ~= nil and not UM.blocked(name) end   -- Under the Map: its own rules
 		if #t.names > 1 then   -- "Rogue + Slayer": both of them must be fightable
 			for _, part in ipairs(t.names) do if not fightable(partName(part)) then return false end end
 			return not locked(name) and not tooTough(name)
@@ -7567,6 +7750,7 @@ do
 	-- can't really fight those). If you died there (death lock), the one right below it is hunted; if that one is locked
 	-- too, nothing is (training until one of the two opens).
 	local function strongestPick()
+		if UM.on() and UM.pick then return UM.pick() end
 		local h = hierarchy()
 		local order = {}   -- strongest first
 		for i = #h, 1, -1 do order[#order + 1] = h[i] end
@@ -7582,6 +7766,18 @@ do
 		end
 		return nil
 	end
+	-- Under the Map: the strongest NPC that is not blocked (Total Power known and reached, Fist enough for the 30% punch)
+	UM.pick = function()
+		local h = hierarchy()
+		local order = {}   -- strongest first
+		for i = #h, 1, -1 do order[#order + 1] = h[i] end
+		local ri, si = table.find(order, "Rogue"), table.find(order, "Slayer")
+		if ri and si then table.insert(order, math.min(ri, si), "Rogue + Slayer") end
+		for _, n in ipairs(order) do
+			if TARGET_BY[n] and UM.need(n) and not UM.blocked(n) then return TARGET_BY[n] end
+		end
+		return nil
+	end
 	-- the text shown when nothing can be hunted
 	local function tooWeakText()
 		local ok, bt, fs = canHunt()
@@ -7593,7 +7789,7 @@ do
 	end
 
 	-- the targets to cycle through right now, in order (a target with a requirement you don't meet is left out)
-	local function rotation()
+	local function rotationBase()
 		local list, seen = {}, {}
 		if mode == "Strongest" then   -- only ONE target: the strongest you can hunt
 			local best = strongestPick()
@@ -7633,6 +7829,15 @@ do
 				seen[n] = true
 				list[#list + 1] = t
 			end
+		end
+		return list
+	end
+	local function rotation()
+		local list = rotationBase()
+		if UM.on() and mode ~= "single" then   -- Under the Map: leave out the NPCs that are blocked (Total Power / Fist)
+			local ok = {}
+			for _, t in ipairs(list) do if not UM.blocked(t.name) then ok[#ok + 1] = t end end
+			if #ok > 0 then return ok end
 		end
 		return list
 	end
@@ -7736,6 +7941,7 @@ do
 			local maxHpSeen = {}              -- target name -> the biggest MaxHealth seen for it
 			local quickFailed, quickAt, quickUsed, quickLogged = false, nil, false, false
 			local dmgPunch, lastDmgSave, lastDmgLog = nil, 0, 0
+			local umPunch = nil   -- Under the Map: the punch being measured (the 30% test at the NPC's normal spot)
 			-- HUNT CHECK (Logs): every pulled NPC is watched. 3 s pulled with no damage = one Logs line (health, ForceField, the model's
 			-- attributes), and when it finally takes damage = one line with how long it took. Shows if NPCs are pulled before they are active.
 			local pullSeen = setmetatable({}, { __mode = "k" })
@@ -7907,13 +8113,25 @@ do
 							continue
 						end
 					end
+					-- UNDER THE MAP (Risky): the right spot for each NPC, and the minimum Total Power / Fist (else it trains)
+					UM.apply()
+					if UM.on() and mode ~= "Strongest" then
+						local why = UM.blocked(target.name)
+						if why then
+							SPTS.huntActive = false
+							cache = nil
+							FX.Status.set("hunt", ("Under the Map: %s %s - training"):format(target.name, why))
+							task.wait(1)
+							continue
+						end
+					end
 					-- STRONGEST: nothing you can hunt -> train; the target can't be hunted anymore (died there / Too Tough) -> next strongest
 					if mode == "Strongest" then
 						local best = strongestPick()
 						if not best then
 							SPTS.huntActive = false
 							cache, test = nil, nil
-							FX.Status.set("hunt", tooWeakText())
+							FX.Status.set("hunt", UM.on() and "Under the Map: no NPC is open yet (Total Power / Fist too low) - training" or tooWeakText())
 							task.wait(1)
 							continue
 						end
@@ -8024,7 +8242,7 @@ do
 						-- (down to 70 %), after 5 s 50 %. If not -> "Too Tough": saved with the Fist that should pass (damage grows
 						-- with Fist: 2x Fist = 2x damage), and Strongest goes to the next one until your Fist gets there.
 						-- (it only starts once the punches are known to land: the pull worked, or the NPCs are punched where they are)
-						if mode == "Strongest" and not tested[target.name] and (pullChecked or not pulling()) then
+						if mode == "Strongest" and not UM.on() and not tested[target.name] and (pullChecked or not pulling()) then
 							if not test and pulled > 0 then
 								test = { name = target.name, t0 = os.clock(), start = {}, passed3 = false }
 								for _, b in ipairs(cache or {}) do
@@ -8100,6 +8318,36 @@ do
 								end
 							end
 						end
+						-- UNDER THE MAP: 0.5 s after the punch - did it take 30% of their HP?
+						if umPunch and os.clock() - umPunch.t >= 0.5 then
+							local up = umPunch
+							umPunch = nil
+							if UM.on() and up.name == target.name and not UM.ok[up.name] then
+								local best = 0
+								for h, hp0 in pairs(up.hp) do
+									local mh = (h.MaxHealth > 0) and h.MaxHealth or hp0
+									local lost = (not h.Parent or h.Health <= 0) and 1 or math.max(hp0 - h.Health, 0) / math.max(mh, 1)
+									if lost > best then best = lost end
+								end
+								local fs = up.fs or sptsStat("FS") or 0
+								if best >= 0.3 then
+									UM.ok[up.name], UM.fail[up.name], UM.zero[up.name] = { fs = fs, at = os.time() }, nil, nil
+									UM.save()
+									UM.apply()
+									SPTS.log("hunt", ("Under the Map: one punch took %d%% of %s's HP - hunting it from under the map now"):format(math.floor(best * 100), up.name))
+								elseif best > 0 or (UM.zero[up.name] or 0) >= 3 then
+									local need = (best > 0) and fs * (0.3 / best) * 1.05 or fs * RETEST_GROWTH
+									need = math.max(need, fs * 1.05)
+									UM.fail[up.name], UM.zero[up.name] = { fs = fs, needFS = need, at = os.time() }, nil
+									UM.save()
+									cache = nil
+									SPTS.log("hunt", ("Under the Map: one punch took only %d%% of %s's HP (needs 30%%) - back at %s Fist (you have %s), training meanwhile"):format(
+										math.floor(best * 100), up.name, SPTS.fmt(need), SPTS.fmt(fs)))
+								else
+									UM.zero[up.name] = (UM.zero[up.name] or 0) + 1   -- (no damage at all: the punch may not have landed, tries again)
+								end
+							end
+						end
 						-- QUICK KILL did not kill them all within 1.6 s: the normal fight for the rest of this visit
 						if quickAt and os.clock() - quickAt > 1.6 then
 							quickAt = nil
@@ -8139,6 +8387,14 @@ do
 										quickLogged = true
 										SPTS.log("hunt", ("Quick Kill at %s: one Sphere Punch (about %s damage, they have %s HP)"):format(
 											target.name, SPTS.fmt((dmgPerFS or 0) * (dmgPunch.fs or 0)), SPTS.fmt(maxHpSeen[target.name] or 0)))
+									end
+								end
+								if UM.on() and not UM.ok[target.name] and not umPunch then   -- Under the Map: measure how much of their HP this punch takes
+									umPunch = { t = os.clock(), name = target.name, fs = sptsStat("FS"), hp = {} }
+									for _, b in ipairs(cache or {}) do
+										if b.hum.Parent and b.hum.Health > 0 and (not aimPos or (b.root.Position - aimPos).Magnitude < 30) then
+											umPunch.hp[b.hum] = b.hum.Health
+										end
 									end
 								end
 								task.spawn(punchAt, aimPos)
@@ -8746,16 +9002,26 @@ do
 		end,
 	}
 	SPTS.pullRow = pullRow
+	local dontDieRow = {
+		type = "toggle", name = "Under the Map (Risky)", icon = "🕳", default = false,
+		desc = "Special only. ON: every NPC is hunted from a spot under the map (they spawn but can't hit you). Needs the minimum Total Power (Rogue 20Qi, the others their recommended), then ONE punch at the normal spot must take 30% of their HP, else it trains until your Fist is enough.",
+		callback = function(v)
+			SPTS.dontDie = v == true and SPTS.UM_OK == true
+			UM.apply()
+			if on then SPTS.log("hunt", "Under the Map " .. (SPTS.dontDie and "ON" or "OFF")) end
+		end,
+	}
 	SPTS.huntEntry = entry   -- (used to switch Auto Kill off when the Hunt key runs out)
 	local respawnRow = {
-		type = "slider", name = "Respawn Wait", icon = "⏳", min = 15, max = 300, default = RESPAWN, step = 5, suffix = " s",
-		desc = "After clearing a target, trains this long before going back to it (15 s to 5 minutes).",
+		type = "slider", name = "Respawn Wait", icon = "⏳", min = 10, max = 300, default = RESPAWN, step = 1, suffix = " s",
+		stops = (function() local t = { 10, 11, 12, 13, 14, 15 } for v = 20, 300, 5 do t[#t + 1] = v end return t end)(),
+		desc = "After clearing a target, trains this long before going back to it (10 s to 5 minutes: 1 s steps up to 15 s, then 5 s steps).",
 		format = function(v)
 			v = math.floor(v)
 			if v < 60 then return v .. " s" end
 			return ("%dm %02ds"):format(v // 60, v % 60)
 		end,
-		callback = function(v) SPTS.respawnWait = math.max(tonumber(v) or RESPAWN, 15) end,
+		callback = function(v) SPTS.respawnWait = math.max(tonumber(v) or RESPAWN, 10) end,
 	}
 	local killInfo = { type = "info", name = "Kill Details", icon = "📊", noSave = true, desc = "No kills yet this session." }
 	-- BUTTON "Reset Fear": forgets every "died here - back at X TP" (and every "too tough") so Hunt goes back to them now
@@ -9205,7 +9471,12 @@ do
 		if targetRow._refreshMulti then targetRow._refreshMulti() end
 	end
 	TAB_SCRIPTS.Hunt = { pages = {
-		{ name = "Kill", entries = { targetRow, entry, pullRow, respawnRow, fearRow, killInfo, allInfo } },
+		{ name = "Kill", entries = (function()
+			local list = { targetRow, entry, pullRow }
+			if SPTS.UM_OK then list[#list + 1] = dontDieRow end   -- Under the Map: only the 3 allowed accounts see it
+			for _, e in ipairs({ respawnRow, fearRow, killInfo, allInfo }) do list[#list + 1] = e end
+			return list
+		end)() },
 	} }
 	-- Trade + Collectibles live in the Shop tab now (built below)
 	SPTS._shopTrade = { packRow, amountRow, packToggle, openOnceRow, hideRow, popupRow, popupHoldRow, tradeInfo }
@@ -11933,6 +12204,16 @@ local function buildSlider(row, entry)
 	local suffix = entry.suffix or ""
 	local TRACK_W = 260
 	local value
+	-- optional entry.stops = the exact values the slider can have (spread evenly along the bar), e.g. 10,11,...,15,20,25...
+	local stops = entry.stops
+	local function stopIdx(v)
+		local bi, bd = 1, math.huge
+		for i, sv in ipairs(stops) do
+			local d = math.abs(sv - v)
+			if d < bd then bi, bd = i, d end
+		end
+		return bi
+	end
 
 	local valueLbl = label(row, "", RIGHT_X, 42, 17, C.text, Enum.Font.GothamMedium, Enum.TextXAlignment.Right)
 	valueLbl.Size = UDim2.fromOffset(70, 26)
@@ -11955,6 +12236,7 @@ local function buildSlider(row, entry)
 	-- Redraws the slider to its value.
 	local function render()
 		local a = (max > min) and (value - min) / (max - min) or 0
+		if stops then a = (#stops > 1) and (stopIdx(value) - 1) / (#stops - 1) or 0 end
 		fill.Size = UDim2.fromScale(a, 1)
 		knob.Position = UDim2.fromScale(a, 0.5)
 		valueLbl.Text = entry.format and entry.format(value) or (tostring(value) .. suffix)
@@ -11962,8 +12244,12 @@ local function buildSlider(row, entry)
 
 	-- Sets the slider value (rounded to the step) and fires its callback.
 	local function setValue(v, fire)
-		v = min + math.floor((v - min) / step + 0.5) * step
-		v = math.clamp(math.round(v * 10000) / 10000, min, max)
+		if stops then
+			v = stops[stopIdx(v)]
+		else
+			v = min + math.floor((v - min) / step + 0.5) * step
+			v = math.clamp(math.round(v * 10000) / 10000, min, max)
+		end
 		if v == value then return end
 		value = v
 		render()
@@ -11984,7 +12270,7 @@ local function buildSlider(row, entry)
 	-- Converts a mouse x position into a slider value.
 	local function fromX(x)
 		local a = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
-		setValue(min + a * (max - min), true)
+		if stops then setValue(stops[math.floor(a * (#stops - 1) + 0.5) + 1], true) else setValue(min + a * (max - min), true) end
 		if os.clock() - lastFlame > 0.12 then lastFlame = os.clock(); flame(knob, 0.45) end
 	end
 	hit.InputBegan:Connect(function(input)
@@ -13796,6 +14082,56 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 32  ·  4 Dec 2026", lines = {
+			"Under the Map (Risky) is now only for 3 accounts. Everyone else does not see the toggle and it can never turn on.",
+		} },
+		{ title = "Update 31  ·  4 Dec 2026", lines = {
+			"Respawn Wait slider: now starts at 10 s. It goes up 1 s at a time until 15 s, then 5 s at a time (up to 5 minutes).",
+		} },
+		{ title = "Update 30  ·  4 Dec 2026", lines = {
+			"Avoid Radius slider now goes up to 1000 studs (was 300).",
+		} },
+		{ title = "Update 29  ·  4 Dec 2026", lines = {
+			"Show Aura + Round Radius ON: a see-through grey ball (the real shape of the check) now shows around you, on top of the flat circle. Round Radius OFF: only the flat circle.",
+		} },
+		{ title = "Update 28  ·  4 Dec 2026", lines = {
+			"Show Aura: the circle now shows whenever Show Aura is ON. Before, it also needed Hop If Player Near Spot on, Body Toughness training and something working, so it was often hidden.",
+		} },
+		{ title = "Update 27  ·  4 Dec 2026", lines = {
+			"New toggle \"Round Radius\" (default ON = same as before). ON: the Avoid Radius is a ball, so a player above or below you counts. OFF: flat - only players at about your height (10 studs up/down) inside the radius count. It is used by Hop If Player Near Spot and Hop for all (Test).",
+		} },
+		{ title = "Update 26  ·  4 Dec 2026", lines = {
+			"New test toggle \"Hop for all (Test)\" (Hop If Player Near Spot area): whatever you are doing, a player inside the Avoid Radius around you shows a pop-up saying the hub would hop. It does not really hop. The pop-up disappears when they leave the radius.",
+		} },
+		{ title = "Update 25  ·  4 Dec 2026", lines = {
+			"Under the Map (Risky): new icon (the old one showed as an empty box).",
+		} },
+		{ title = "Update 24  ·  4 Dec 2026", lines = {
+			"Hop / rejoin (Auto Execute): the loader address now ends with a changing number, so the executor can't reuse an old cached copy of the loader (that is why a loader update did not show up).",
+		} },
+		{ title = "Update 23  ·  4 Dec 2026", lines = {
+			"Under the Map (Risky) now works for EVERY NPC (all have an under-the-map CFrame). Rules per NPC: (1) Total Power (Fist + Body) must reach the minimum - Rogue 20Qi, the others their recommended TP; (2) at the NORMAL spot one Sphere Punch must take 30% of its HP - passed = it hunts from under the map from then on (saved); not passed = it trains until your FIST (only Fist, not Body Toughness) is enough, then tests again.",
+			"Strongest + Under the Map picks the strongest NPC that passes those rules. It still ignores \"died here\" and Too Tough. New CFrame for Rogue + Slayer.",
+		} },
+		{ title = "Update 22  ·  4 Dec 2026", lines = {
+			"Logs (System): one line at start - \"Version: Special / Normal | account: <name> | why\". It says if the loader set Special, if the loader said Normal (name not in its list), or if there was no loader flag (hub run directly / old autoexecute).",
+		} },
+		{ title = "Update 21  ·  4 Dec 2026", lines = {
+			"Under the Map (Risky) now has a minimum: Rogue needs 20Qi Total Power (Fist + Body, the real bare minimum); Slayer follows its recommended Total Power (the Wiki / board number); Rogue + Slayer needs both. Under the minimum it trains and the status says what it needs. It still ignores \"died here\" and Too Tough.",
+		} },
+		{ title = "Update 20  ·  4 Dec 2026", lines = {
+			"Under the Map (Risky) now also works for the target \"Rogue + Slayer\": it has its own under-the-map CFrame (one spot that reaches both). Same rules: no requirement / \"died here\" / Too Tough checks while the toggle is ON.",
+		} },
+		{ title = "Update 19  ·  4 Dec 2026", lines = {
+			"Hunt: the toggle \"Don't Die\" is now \"Under the Map (Risky)\" (Special only). Rogue's normal CFrame is back; the new low CFrame (far enough that they can't hit you, close enough that they spawn) is only used when this toggle is ON.",
+			"Slayer got its own under-the-map CFrame too. ON = Rogue and Slayer are hunted from there, with no requirement / \"died here\" / Too Tough checks. Any other Target while it is ON goes to Rogue. Rogue + Slayer keeps its old spot.",
+		} },
+		{ title = "Update 18  ·  4 Dec 2026", lines = {
+			"Hunt > Kill: new toggle \"Don't Die\" (Special only, under Pull enemies). ON = Auto Kill goes to Rogue's CFrame and hunts Rogue there, whatever the Target says, and does not care about the requirement, the \"died here\" lock or Too Tough for Rogue. Only Rogue for now. The low-HP rule (under 40%) still applies.",
+		} },
+		{ title = "Update 17  ·  4 Dec 2026", lines = {
+			"Hunt: Rogue has a new CFrame (the spot you stand on while fighting Rogue). Rogue + Slayer keeps its own spot.",
+		} },
 		{ title = "Update 16  ·  4 Dec 2026", lines = {
 			"Hop / rejoin (Auto Execute) now loads the SPTS Loader file (Serverhop repo) instead of the hub itself. The router checks the account name again, sets Special / Normal and loads the hub, so the check is never lost.",
 		} },
