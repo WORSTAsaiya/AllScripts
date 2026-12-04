@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "nocache 9"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "nocache 10"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -4523,6 +4523,17 @@ do
 						end
 						-- LAND after the move (Death Grind resting: stays up until the move to the death spot)
 						if SPTS.landNow and not SPTS.dgRest then SPTS.landNow(chainTrip) end
+						-- STAYING IN THE AIR (BT chain / Meditate / dumbbell): the flight can leave you floating above the spot, so once the tool is on
+						-- and the flight has settled, teleport to the spot's CFrame once more (the screen is still black, you keep flying)
+						if SPTS.stayFlyNow and SPTS.stayFlyNow() and not SPTS.dgRest then
+							task.wait(1.2)
+							local ch3 = player.Character
+							local h3 = ch3 and ch3:FindFirstChild("HumanoidRootPart")
+							if h3 and not SPTS.tpBlocked() and (h3.Position - spot.Position).Magnitude > 2 then
+								h3.AssemblyLinearVelocity = Vector3.zero
+								SPTS.moveTo("Auto Train spot (again, in the air)", h3, spot, false)
+							end
+						end
 					end)
 					SPTS.chainMoveUntil = 0
 					SPTS.coverOff()
@@ -14082,6 +14093,9 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 33  ·  4 Dec 2026", lines = {
+			"Auto Train spot move while flying (BT chain / Meditate / dumbbell): you still stay in the air, but after the tool is on and the flight has settled, the hub teleports to the spot CFrame once more, so you are not left floating above it.",
+		} },
 		{ title = "Update 32  ·  4 Dec 2026", lines = {
 			"Under the Map (Risky) is now only for 3 accounts. Everyone else does not see the toggle and it can never turn on.",
 		} },
