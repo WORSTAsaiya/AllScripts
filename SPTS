@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "nocache 10"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "nocache 11"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -4549,19 +4549,21 @@ do
 				local spot = spotCF
 				local cs = SPTS.currentSpot
 				if not spot or not cs or cs.name == "where you are" then return end
-				if SPTS.tpBlocked() or SPTS.idleLeft() > 0 then return end
+				if SPTS.tpBlocked() or SPTS.idleLeft() > 0 or SPTS.huntActive then return end
 				if SPTS.antiCheckSpot and SPTS.antiCheckSpot(spot) then return end
 				local char = player.Character
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				if not (hrp and hum and hum.Health > 0) then return end
+				-- ALWAYS after a take-off: if the jump / flight left you more than 1.5 studs from the spot's CFrame (floating above it,
+				-- or thrown out of a small area), you are teleported back to the CFrame (you keep flying)
 				local far = (hrp.Position - spot.Position).Magnitude
-				if far <= (leashOf[spot] or SPOT_RADIUS) then return end
+				if far <= 1.5 then return end
 				hrp.AssemblyLinearVelocity = Vector3.zero
 				SPTS.moveTo("Auto Train spot", hrp, spot, false)
 				if os.clock() - lastJumpFix > 20 then
 					lastJumpFix = os.clock()
-					SPTS.log("info", ("The jump to fly threw you %d studs out of %s - moved back"):format(math.floor(far), tostring(cs.name)))
+					SPTS.log("info", ("After the take-off you were %d studs from %s - moved back to its CFrame"):format(math.floor(far), tostring(cs.name)))
 				end
 			end
 
@@ -14093,6 +14095,9 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 34  ·  4 Dec 2026", lines = {
+			"Every time Auto Train takes off to fly (jump + fly), 0.7 s, 1.6 s and 2.8 s later the hub teleports you back to the training spot CFrame if you are more than 1.5 studs from it (before, only when you were thrown outside the spot). You keep flying. Not while Hunt is active. The Logs say how far you were.",
+		} },
 		{ title = "Update 33  ·  4 Dec 2026", lines = {
 			"Auto Train spot move while flying (BT chain / Meditate / dumbbell): you still stay in the air, but after the tool is on and the flight has settled, the hub teleports to the spot CFrame once more, so you are not left floating above it.",
 		} },
