@@ -131,7 +131,7 @@ SPTS.MOVE_SUB = "Movement/Jump"
 SPTS.SUB_OPTIONS = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" }   -- every option (each Main Train shows its own part)
 SPTS.SUB_FOR = { ["Body Toughness"] = true, Fist = true }   -- Main Train options that have a Sub Train
 SPTS.subTrain = "Fist + Move/Jump"
-SPTS.BUILD = "nocache 23"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
+SPTS.BUILD = "nocache 24"   -- (shown in the Estimate check lines in Logs: tells which file you are running)
 -- which Sub Train options each Main Train has
 SPTS.SUB_BY_MAIN = {
 	["Body Toughness"] = { "Fist + Move/Jump", "Fist Strength", "Movement/Jump", "Psychic", "Chain", "None" },
@@ -311,7 +311,7 @@ SPTS.SPOTS = {
 --   around = a centre CFrame: a random point within AROUND_RADIUS studs of it (flat, same height)
 --   neither = always the exact CFrame (cf)
 -- (the facing direction is the old one of that area; the spot's cf stays the base for the leash, the Wiki and the teleport list)
-SPTS.AROUND_RADIUS = 15
+SPTS.AROUND_RADIUS = 8   -- (was 15: some random places were a bit outside the training area)
 do
 	local function find(mode, name)
 		for _, sp in ipairs(SPTS.SPOTS[mode] or {}) do if sp.name == name then return sp end end
@@ -7916,6 +7916,54 @@ do
 		end
 	end)
 
+	-- GAIN FAILSAFE (Psychic): standing at a spot that does not give the gain it should (a place a bit off the training area) is
+	-- found by comparing the REAL gain with the EXPECTED one (your multipliers, boosts and the area's give - the same numbers as the
+	-- Estimate check). Every 60 s while Auto Train meditates at a Psychic spot: real gain under 50 % of expected two times in a row
+	-- = the hub goes to the CENTRE of that area (no random place) and stays there. It acts at most once per 10 minutes.
+	SPTS.GAIN_MIN = 0.5
+	task.spawn(function()
+		local w, bad, quietUntil = nil, 0, 0
+		while alive do
+			task.wait(5)
+			pcall(function()
+				local cs, at = SPTS.currentSpot, SPTS.lastSpotAt
+				local meditating = SPTS.holdsMeditate ~= nil and SPTS.holdsMeditate() == true
+				local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+				local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+				if not (SPTS.trainOn and cs and cs.mode == "Psychic" and at and os.clock() - at < 20 and meditating and hrp and hum and hum.Health > 0)
+					or SPTS.huntActive or SPTS.grindBusy or SPTS.idleLeft() > 0 or os.clock() < quietUntil
+					or os.clock() - (SPTS.lastHubTp or 0) < 15 then
+					w, bad = nil, 0   -- (not training there right now, or just moved: measure again from zero)
+					return
+				end
+				local v = sptsStat("PP")
+				if not v then return end
+				if not w or w.name ~= cs.name then w, bad = { t = os.clock(), v = v, name = cs.name }, 0 return end
+				if os.clock() - w.t < 60 then return end
+				local base, rough = SPTS.tickBase("PP")
+				local tk = SPTS.tickOf("PP", w.v)
+				local gNow = EG.seg("PP", w.v, false, 0)
+				local expected = (not rough and base and tk and tk > 0) and (base * multOf("PP") * gNow / tk * 60) or nil
+				local real = (v - w.v) / (os.clock() - w.t) * 60
+				w = { t = os.clock(), v = v, name = cs.name }
+				if not expected or expected <= 0 then bad = 0 return end
+				if real >= expected * SPTS.GAIN_MIN then bad = 0 return end
+				bad = bad + 1
+				SPTS.log("info", ("Gain check at %s: real %s/min is under %d%% of the expected %s/min (%d/2)"):format(cs.name, SPTS.fmt(real), SPTS.GAIN_MIN * 100, SPTS.fmt(expected), bad))
+				if bad < 2 then return end
+				bad, w, quietUntil = 0, nil, os.clock() + 600
+				for _, sp in ipairs(SPTS.SPOTS.Psychic or {}) do
+					if sp.name == cs.name then
+						sp._pick = sp.cf   -- the centre: the hub keeps you near this one from now on
+						SPTS.log("info", "Gain failsafe: going to the centre of " .. cs.name .. " (the gain was too low).")
+						SPTS.moveTo("Gain failsafe", hrp, sp.cf, false)
+						SPTS.lastSpotCF, SPTS.lastSpotAt = sp.cf, os.clock()
+					end
+				end
+			end)
+		end
+	end)
+
 	local buyEntries = {
 		{
 			-- TOGGLE "Auto Buy Multipliers": presses + whenever you have enough tokens
@@ -14686,6 +14734,10 @@ do
 
 	-- UPDATES box (under the log lines): every update we make, newest first. Add the next update at the TOP of SPTS.UPDATES.
 	SPTS.UPDATES = {
+		{ title = "Update 47  ·  5 Dec 2026", lines = {
+			"Random places are closer to the centre now: the \"around\" radius went from 15 to 8 studs (some Psychic places were a bit outside the training area).",
+			"New Gain failsafe (Psychic, Auto Train): every 60 s it compares your REAL gain with the EXPECTED one (multipliers, boosts, area give). Under 50% two times in a row = the hub goes to the CENTRE of that Psychic area and stays there (Player Mode flies there). Logs show \"Gain check\" lines and \"Gain failsafe\". It acts once per 10 minutes at most. Only Psychic for now. Not tested in-game.",
+		} },
 		{ title = "Update 46  ·  5 Dec 2026", lines = {
 			"Fix: Hop If Player Near Spot no longer hops when nothing is running. Before, the Main Train dropdown on Body Toughness was enough, even with Auto Train off. Now the hub must be working (Auto Train, Auto Kill, Hunt, or standing at a training spot). Not tested in-game.",
 		} },
